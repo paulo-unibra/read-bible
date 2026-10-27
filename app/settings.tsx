@@ -1,4 +1,5 @@
 import { audioGuideSettings } from '../services/AudioGuideSettings';
+import { soundEffectsSettings } from '../services/SoundEffectsSettings';
 import Alert from '../services/AppFeedback';
 import { Ionicons } from '@expo/vector-icons';
 import { useRouter } from 'expo-router';
@@ -18,6 +19,8 @@ export default function SettingsScreen() {
   const router = useRouter();
   const [audioGuides, setAudioGuides] = useState(false);
   const [savingAudioGuides, setSavingAudioGuides] = useState(false);
+  const [soundEffects, setSoundEffects] = useState(true);
+  const [savingSoundEffects, setSavingSoundEffects] = useState(false);
   const [bibles, setBibles] = useState<Bible[]>([]);
   const [selectedBibleId, setSelectedBibleId] = useState<string>('');
   const [fontSize, setFontSize] = useState<'small' | 'medium' | 'large'>('medium');
@@ -29,6 +32,7 @@ export default function SettingsScreen() {
   const loadSettings = async () => {
     try {
       setAudioGuides(await audioGuideSettings.load());
+      setSoundEffects(await soundEffectsSettings.load());
       await DatabaseService.init();
       
       // Load available bibles
@@ -339,6 +343,18 @@ export default function SettingsScreen() {
               try { await audioGuideSettings.setEnabled(value); setAudioGuides(value); }
               catch { Alert.alert('Erro', 'Não foi possível salvar a preferência de áudio.'); }
               finally { setSavingAudioGuides(false); }
+            }} />
+          </View>
+        </View>
+        <View style={styles.section}>
+          {heading('Efeitos sonoros')}
+          <View style={styles.switchRow}>
+            <Text style={[styles.rowLabel, { color: colors.textPrimary, fontSize: applyFontScale(15) }]}>Sons de pontos e leituras marcadas</Text>
+            <Switch accessibilityLabel="Efeitos sonoros" value={soundEffects} disabled={savingSoundEffects} trackColor={{ false: colors.border, true: accent }} thumbColor="#fff" onValueChange={async value => {
+              setSavingSoundEffects(true);
+              try { await soundEffectsSettings.setEnabled(value); setSoundEffects(value); }
+              catch { Alert.alert('Erro', 'Não foi possível salvar a preferência de efeitos sonoros.'); }
+              finally { setSavingSoundEffects(false); }
             }} />
           </View>
         </View>

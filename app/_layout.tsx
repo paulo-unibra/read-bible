@@ -1,4 +1,5 @@
 import { audioGuideSettings } from '../services/AudioGuideSettings';
+import { soundEffectsSettings } from '../services/SoundEffectsSettings';
 import FeedbackHost from '../components/FeedbackHost';
 import PointsRewardHost from '../components/PointsRewardHost';
 import {
@@ -20,6 +21,7 @@ export default function RootLayout() {
   
   useEffect(() => {
     void audioGuideSettings.load();
+    void soundEffectsSettings.load();
     (async () => {
       const theme = await DatabaseService.getSetting("theme");
       if (theme === "dark" || theme === "light") setUserTheme(theme);

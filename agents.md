@@ -111,3 +111,10 @@ Toda pontuação do Tamagoshi deve mostrar **"+N pontos"** com **efeito sonoro e
 - Toda leitura marcada como lida tem retorno sonoro. **Com pontos**: efeito de pontos (seção 6). **Sem pontos** (por exemplo, o dia já pontuou, ou o usuário está sem conta): toque curto `assets/sounds/reading-marked.wav`.
 - Implementação: `services/ReadingMarked.ts`. Chamar `readingMarkedFeedback.begin()` antes de marcar e `finish(userId, baseline)` depois de salvar. Ele sincroniza e toca o toque só se nenhum ponto novo foi enfileirado desde o `begin`.
 - Já usado em `reading-plans.tsx` ("Marcar como Lida"), `daily-reading.tsx` e `CompleteChapterButton` (leitura livre). Novas telas que marcam leitura devem usar o mesmo par `begin`/`finish`; não tocar o som direto.
+
+### 6.2 Efeitos sonoros: padrão ligado, desligável nas configurações
+
+- Os efeitos sonoros (som de pontos e toque de leitura marcada) vêm **habilitados por padrão** e podem ser desligados em **Configurações > Efeitos sonoros**.
+- Preferência: `services/SoundEffectsSettings.ts` (AsyncStorage, chave `sound-effects:enabled`). Só o valor explícito `false` desliga; falha de leitura ou ausência de valor mantém ligado. É carregada em `app/_layout.tsx`.
+- Todo efeito sonoro novo deve passar por `services/PointsSound.ts` (que consulta a preferência). Não criar players de efeito fora dele.
+- Desligar remove só o **som**; a animação de "+N pontos" continua. É independente dos guias de voz (`AudioGuideSettings`), que continuam desligados por padrão.
