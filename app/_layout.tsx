@@ -1,5 +1,6 @@
 import { audioGuideSettings } from '../services/AudioGuideSettings';
 import FeedbackHost from '../components/FeedbackHost';
+import PointsRewardHost from '../components/PointsRewardHost';
 import {
   DarkTheme,
   DefaultTheme,
@@ -58,6 +59,7 @@ export default function RootLayout() {
           />
         </Stack>
         <FeedbackHost />
+        <PointsRewardHost />
         <StatusBar style={userTheme === "dark" ? "light" : "dark"} />
       </ThemeProvider>
     </ThemeProviderCustom>

@@ -93,3 +93,15 @@ Um plano recém-criado e sem leitura é **Pendente**, nunca "Em dia". "Em dia" s
 - Atualizar esta seção e `scripts/test-reading-plan-status.cjs` na mesma mudança.
 - Rodar `node --test scripts/test-reading-plan-status.cjs` antes de commitar.
 - Revisar o diff de `app/reading-plans.tsx` antes de commitar: não incluir alterações que o usuário não pediu e não desfazer correções anteriores (`git log -S` no texto afetado).
+
+## 6. Pontuação do Tamagoshi: efeito sonoro e animação
+
+Toda pontuação do Tamagoshi deve mostrar **"+N pontos"** com **efeito sonoro e animação**, em qualquer tela.
+
+- **Regras de pontos (API, `tamagoshi_points_service.ts`)**: leitura 6 por dia, questionário 2 por dia, convite confirmado 10, criação de plano 10. Os pontos só valem quando confirmados pelo servidor.
+- **Onde dispara**: um único ponto, `TamagoshiService.sync`. Ao sincronizar, `getScoreGain` (`utils/pointsReward.ts`) compara o placar mensal novo com o salvo no aparelho. Se subiu, `pointsRewardStore` (`services/PointsReward.ts`) enfileira o efeito. Não chamar o efeito direto de telas ou serviços de leitura, quiz ou convite.
+- **Quando não dispara**: sem placar anterior no aparelho (primeira sincronização, não comemora pontos antigos), mudança de mês e placar igual ou menor (o servidor pode remover pontos inválidos).
+- **Fila**: os efeitos aparecem um por vez, na ordem em que os pontos foram ganhos.
+- **Apresentação**: `components/PointsRewardHost.tsx`, montado uma vez em `app/_layout.tsx`. Respeita "reduzir movimento" (sem faíscas nem escala) e anuncia a conquista para leitores de tela.
+- **Som**: `assets/sounds/points-earned.wav`, tocado por `services/PointsSound.ts`. Segue o botão de silêncio do aparelho e **não** depende do guia de voz (`AudioGuideSettings`, que é opcional e vem desligado).
+- **Nova fonte de pontos**: adicionar a regra na API, ajustar `getScoreGain` se precisar de rótulo próprio (hoje o que não é leitura nem questionário aparece como "Bônus") e cobrir em `scripts/test-points-reward.cjs`.

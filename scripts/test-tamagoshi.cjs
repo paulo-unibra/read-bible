@@ -12,6 +12,8 @@ function compile(file, dependencies = {}, fetcher = global.fetch) {
   return module.exports;
 }
 const engine = compile('utils/tamagoshi.ts');
+const pointsReward = compile('utils/pointsReward.ts');
+const rewards = compile('services/PointsReward.ts');
 const { dayKey, nextDay, TAMAGOSHI_SLEEP, isSleeping, settleTamagoshi, tamagoshiStatus, tamagoshiDisplayName } = engine;
 const base = () => ({ version: 1, seed: 123, name: 'Lumi', activatedAt: '2026-10-20T15:00:00Z', sleepStart: '22:00', sleepEnd: '06:00', health: 100, days: {} });
 const score = { month: '2026-10', points: 126, readingDays: ['2026-10-31'], quizDays: [], readToday: true, quizToday: false };
@@ -85,8 +87,10 @@ function service() {
     '@react-native-async-storage/async-storage': { __esModule: true, default: storage },
     './AuthService': { __esModule: true, API_URL: 'https://example.invalid/api', default: { getUser: () => ({ id: session.id }), getToken: () => `token-${session.id}` } },
     '../utils/readingCompanion': { getCompanion: () => ({ name: 'Lumi' }) }, '../utils/tamagoshi': engine,
+    './PointsReward': rewards, '../utils/pointsReward': pointsReward,
   }, fetcher);
-  return { api: loaded.default, store, server, session, requests };
+  rewards.pointsRewardStore.reset();
+  return { api: loaded.default, store, server, session, requests, rewards: rewards.pointsRewardStore };
 }
 test('cache isolado por conta, criação idempotente e zero pontos iniciais', async () => {
   const { api } = service();
@@ -240,4 +244,19 @@ test('primeiro capítulo livre também inicializa automaticamente antes de pontu
   const pet = await api.get(1);
   assert.ok(pet);
   assert.equal(pet.monthlyScore.points, 6);
+});
+
+test('pontuação confirmada pelo servidor dispara o efeito de pontos uma única vez', async () => {
+  const { api, rewards: store } = service();
+  await api.activate(1);
+  await api.sync(1);
+  assert.equal(store.current(), null, 'primeira sincronização não celebra pontos já existentes');
+  await api.record(1, 'reading');
+  const reward = store.current();
+  assert.equal(reward.points, 6);
+  assert.deepEqual(reward.reasons, ['reading']);
+  store.finish(reward.id);
+  await api.sync(1);
+  await api.sync(1);
+  assert.equal(store.current(), null, 'sincronizações sem novos pontos não repetem o efeito');
 });

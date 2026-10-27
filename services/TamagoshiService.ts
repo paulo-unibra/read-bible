@@ -1,6 +1,8 @@
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import authService, { API_URL } from './AuthService';
 import { getCompanion } from '../utils/readingCompanion';
+import { pointsRewardStore } from './PointsReward';
+import { getScoreGain } from '../utils/pointsReward';
 import { dayKey, settleTamagoshi, TAMAGOSHI_SLEEP, Tamagoshi, MonthlyScore } from '../utils/tamagoshi';
 
 export interface MonthlyRanking {
@@ -121,11 +123,17 @@ class TamagoshiService {
       for (const date of data.score.quizDays) pet.days[date] = { ...(pet.days[date] ?? { reading: false, quiz: false }), quiz: true };
       if (pet.pendingName === local?.pendingName) delete pet.pendingName;
       if (pet.pendingReadingDay && (data.score.readingDays.includes(pet.pendingReadingDay) || pet.pendingReadingDay < dayKey())) delete pet.pendingReadingDay;
-      return this.save(userId, pet);
+      // Compared against the score stored here, inside the serialized task, so each
+      // server-confirmed gain is celebrated once even when several screens sync.
+      const gain = getScoreGain(current?.monthlyScore, data.score);
+      const saved = await this.save(userId, pet);
+      if (gain) pointsRewardStore.push(gain);
+      return saved;
     });
   }
   async record(userId: number, kind: 'reading' | 'quiz', dates?: string[]) {
-    if (!await this.get(userId)) await this.sync(userId).catch(() => null);
+    // Without a confirmed score there is no baseline to tell how many points this action earns.
+    if (!(await this.get(userId))?.monthlyScore) await this.sync(userId).catch(() => null);
     const active = await this.run(async () => {
       const pet = await this.read(userId); if (!pet) return false;
       const today = dayKey();
