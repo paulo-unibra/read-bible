@@ -41,13 +41,21 @@ for (const [name, changes, days, now, expected] of [
   test(name, () => assert.equal(getReadingPlanLateDays({ ...plan, ...changes }, days, now), expected));
 }
 
-const { getReadingStatus } = loaded.exports;
+const { getReadingStatus, getCurrentPlanDay } = loaded.exports;
+const d1 = { dayNumber: 1, isCompleted: false };
+const d2 = { dayNumber: 2, isCompleted: false };
 for (const [name, changes, reading, now, expected] of [
-  ['plano criado hoje, leitura não feita: pendente', {}, { isCompleted: false }, new Date(2026, 9, 18, 23, 59), 'pending'],
-  ['leitura de hoje feita: concluída', {}, { isCompleted: true }, new Date(2026, 9, 18, 23, 59), 'completed'],
-  ['dia anterior sem leitura: atrasado', {}, { isCompleted: false }, new Date(2026, 9, 19), 'late'],
-  ['atraso tem precedência sobre concluída', { completedDays: 0 }, { isCompleted: true }, new Date(2026, 9, 23), 'late'],
-  ['plano futuro: pendente', {}, { isCompleted: false }, new Date(2026, 9, 17), 'pending'],
+  ['dia 1 é o dia da criação e começa pendente', {}, d1, new Date(2026, 9, 18, 23, 59), 'pending'],
+  ['dia 1 lido: o cartão mostra o dia 2 e o plano está em dia', { completedDays: 1 }, d2, new Date(2026, 9, 18, 23, 59), 'onTime'],
+  ['hoje é dia 2 e o dia 1 está pendente: atrasado', {}, d1, new Date(2026, 9, 19), 'late'],
+  ['dia 1 lido, hoje é dia 2: o dia 2 está pendente', { completedDays: 1 }, d2, new Date(2026, 9, 19), 'pending'],
+  ['dias 1 e 2 lidos adiantados, hoje é dia 1: em dia', { completedDays: 2 }, { dayNumber: 3, isCompleted: false }, new Date(2026, 9, 18), 'onTime'],
+  ['atraso tem precedência sobre concluída', {}, { dayNumber: 1, isCompleted: true }, new Date(2026, 9, 23), 'late'],
+  ['plano que ainda não começou: em dia', {}, d1, new Date(2026, 9, 17), 'onTime'],
 ]) {
   test(`status do card: ${name}`, () => assert.equal(getReadingStatus({ ...plan, ...changes }, [], reading, now).kind, expected));
 }
+test('dia atual do plano', () => {
+  assert.equal(getCurrentPlanDay(plan, new Date(2026, 9, 18, 23, 59)), 1);
+  assert.equal(getCurrentPlanDay(plan, new Date(2026, 9, 19)), 2);
+});

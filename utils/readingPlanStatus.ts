@@ -37,17 +37,34 @@ export function isReadingPlanLate(
 export type ReadingStatus =
   | { kind: "late"; lateDays: number }
   | { kind: "completed" }
-  | { kind: "pending" };
+  | { kind: "pending" }
+  | { kind: "onTime" };
 
-// Status shown on the "Leitura de Hoje" card. Precedence: late > completed > pending.
-// "Em dia" is never shown on the card: an unread reading that is not late is "Pendente".
+// Day number of the plan that matches today's calendar date (the start date is day 1).
+// It may be <= 0 for a plan that has not started yet.
+export function getCurrentPlanDay(plan: ReadingPlan, now = new Date()): number {
+  const [year, month, day] = plan.startDate.split("T")[0].split("-").map(Number);
+  const start = Date.UTC(year, month - 1, day);
+  const today = Date.UTC(now.getFullYear(), now.getMonth(), now.getDate());
+  if (!Number.isFinite(start)) return 1;
+  return Math.round((today - start) / 86400000) + 1;
+}
+
+// Status shown on the "Leitura de Hoje" card. `reading` is the card's reading, that is,
+// the oldest unread day. Precedence: late > completed > pending > on time.
+//  - late: a day before today is still unread.
+//  - pending: the card shows today's reading (or an older one) and it is not read yet.
+//  - onTime: today's reading was already read, so the card shows a future day.
 export function getReadingStatus(
   plan: ReadingPlan,
   days: ReadingPlanDay[],
-  reading: Pick<ReadingPlanDay, "isCompleted">,
+  reading: Pick<ReadingPlanDay, "isCompleted" | "dayNumber">,
   now = new Date(),
 ): ReadingStatus {
   const lateDays = getReadingPlanLateDays(plan, days, now);
   if (lateDays > 0) return { kind: "late", lateDays };
-  return reading.isCompleted ? { kind: "completed" } : { kind: "pending" };
+  if (reading.isCompleted) return { kind: "completed" };
+  return reading.dayNumber <= getCurrentPlanDay(plan, now)
+    ? { kind: "pending" }
+    : { kind: "onTime" };
 }

@@ -33,45 +33,62 @@ Ao concluir qualquer demanda solicitada pelo usuário, sempre realizar um commit
 
 Fonte única da regra no app: `utils/readingPlanStatus.ts` (testes em `scripts/test-reading-plan-status.cjs`). Telas, saudação (`utils/planGreeting.ts`) e mascote (`utils/readingCompanion.ts`) devem usar essas funções; nunca recalcular atraso ou status dentro de componentes.
 
-### 5.1 Status do cartão "Leitura de Hoje" (`getReadingStatus`)
+### 5.1 Como o plano funciona
 
-Precedência, nesta ordem:
+- Ao criar um plano, **todas as leituras até o fim do período são geradas de uma vez**.
+- **O dia 1 é o dia da criação** (a data de início é o dia atual). Dia N = data de início + (N − 1) dias, em datas de calendário.
+- O cartão "Leitura de Hoje" mostra a **leitura não concluída de menor número de dia**. Ao marcar a leitura como lida, o cartão passa para o dia seguinte.
 
-1. **Atrasado · N dia(s)**: o plano tem dias vencidos não lidos (ícone `alert-circle`, laranja `#C2410C`).
-2. **Concluída**: a leitura mostrada já foi feita (ícone `checkmark-circle`, verde `#43A047`).
-3. **Pendente**: a leitura ainda não foi feita e o plano não está atrasado (ícone `time-outline`, cinza `#55616A`).
+### 5.2 Status do cartão "Leitura de Hoje" (`getReadingStatus`)
 
-- **O cartão nunca mostra "Em dia".** Plano criado hoje, ou leitura de hoje ainda não lida, é **Pendente**. Não é erro nem atraso, mas também não é "Em dia", porque nada foi lido.
-- Esse erro já aconteceu: o `1f17288` corrigiu para "Pendente" e uma alteração posterior reintroduziu "Em dia". Qualquer mudança nesse cartão deve manter o teste "plano criado hoje, leitura não feita: pendente" passando.
+Seja `diaAtual = hoje − dataInicio + 1` (`getCurrentPlanDay`):
 
-### 5.2 Dias vencidos e atraso (`getReadingPlanLateDays`)
+| Situação | Status | Visual |
+| --- | --- | --- |
+| Há dia anterior a hoje ainda não lido | **Atrasado · N dia(s)** | `alert-circle`, laranja `#C2410C` |
+| A leitura do cartão é a de hoje (`dia <= diaAtual`) e não foi lida | **Pendente** | `time-outline`, cinza `#55616A` |
+| A leitura de hoje já foi lida e o cartão mostra um dia futuro (`dia > diaAtual`) | **Em dia** | `checkmark-circle`, verde `#43A047` |
+| A leitura do cartão está concluída | **Concluída** | `checkmark-circle`, verde `#43A047` |
+
+Precedência: Atrasado, depois Concluída, depois Pendente ou Em dia.
+
+Exemplos (plano criado em 18/10):
+- 18/10, nada lido: o cartão mostra o dia 1, **Pendente**.
+- 18/10, dia 1 marcado como lido: o cartão mostra o dia 2, **Em dia**.
+- 19/10, dia 1 não lido: **Atrasado · 1 dia**.
+- 19/10, dia 1 lido, dia 2 ainda não: o cartão mostra o dia 2, **Pendente**.
+- Plano que ainda não começou (`diaAtual <= 0`): **Em dia**, nada vence.
+
+Um plano recém-criado e sem leitura é **Pendente**, nunca "Em dia". "Em dia" só aparece depois de a leitura de hoje ser concluída. Esse erro já aconteceu duas vezes; manter os testes de "status do card" passando.
+
+### 5.3 Dias vencidos e atraso (`getReadingPlanLateDays`)
 
 - Compara **datas de calendário** (sem horário e sem deslocamento UTC), usando só a parte de data de `startDate`.
 - `dueDays = min(totalDays, max(0, hoje − startDate))` em dias corridos. O dia N vence quando `N <= dueDays`.
-- A leitura do dia de criação (dia 1) **só vence na virada para o dia seguinte**: no dia da criação não há atraso, e no dia seguinte, sem leitura, há 1 dia de atraso.
+- O dia de hoje nunca está atrasado: um dia **só vence na virada para o dia seguinte**. Se hoje é o dia 2 e o dia 1 está pendente, o plano está atrasado em 1 dia; com o dia 1 e o dia 2 pendentes no dia 3, são 2 dias.
 - `lateDays = min(dueDays, max(0, dueDays − completedDays + diasAdiantadosConcluídos, diasVencidosPendentes))`.
 - Leituras adiantadas **não cancelam** lacunas antigas (ex.: dias 4 e 5 pendentes continuam atrasados mesmo com 6 e 7 lidos).
 - Plano futuro (`startDate` depois de hoje): sem dias vencidos, sem atraso.
 - Plano concluído (`plan.isCompleted`): atraso 0.
 - Depois da data final, o atraso fica limitado aos dias que realmente estão pendentes.
 
-### 5.3 Qual leitura aparece em "Hoje" (`getNextPlanReading`)
+### 5.4 Qual leitura aparece em "Hoje" (`getNextPlanReading`)
 
-- É a **leitura não concluída de menor `dayNumber`**, mesmo depois da data final do plano. Não é a leitura "da data de hoje".
+- É a **leitura não concluída de menor `dayNumber`**, mesmo depois da data final do plano. Pode ser de um dia atrasado, de hoje ou de um dia futuro (quando hoje já foi lido).
 - `null` significa que não há leituras pendentes.
 
-### 5.4 Conclusão do plano
+### 5.5 Conclusão do plano
 
 - **App (`reading-plans.tsx`)**: "Leituras concluídas" só aparece se o plano estiver concluído (`isCompleted`, ou `completedDays >= totalDays`, ou capítulos concluídos >= total) **e** todos os dias carregados estiverem concluídos.
 - **API, dia concluído**: um dia só conta como concluído quando **todas** as suas leituras estão feitas (`auth_controller`, estatísticas). O total de dias vem de `reading_plans.total_days`, pois as leituras são geradas em lotes.
 - **API, plano concluído** (`api/app/utils/plan_completion.ts` e `plan_schedule_completion.ts`): todas as leituras concluídas, com `completed_at`, cobrindo todos os capítulos do plano. Cada capítulo conta uma vez, porque contadores antigos e leituras sobrepostas podem contar a mais.
 - **Plano ativo bloqueia a criação de outro** (`findBlockingActivePlan`), exceto se já estiver concluído. Planos concluídos são marcados `is_active = 0` e **mantidos** (leituras e histórico), pois alimentam histórico e certificados. Nunca apagar um plano concluído.
 
-### 5.5 Não confundir com o relatório do admin
+### 5.6 Não confundir com o relatório do admin
 
 "Usuários com leitura em dia" (painel admin, `api/CALCULO_LEITURA_EM_DIA.md`) é outra regra, proporcional ao tempo decorrido do plano, e **não** define o status mostrado no app. Não misturar as duas.
 
-### 5.6 Ao alterar essa regra
+### 5.7 Ao alterar essa regra
 
 - Atualizar esta seção e `scripts/test-reading-plan-status.cjs` na mesma mudança.
 - Rodar `node --test scripts/test-reading-plan-status.cjs` antes de commitar.

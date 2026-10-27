@@ -257,19 +257,25 @@ export default function ReadingPlansScreen() {
         ? "#C2410C"
         : status.kind === "completed"
           ? "#43A047"
-          : "#55616A";
+          : status.kind === "onTime"
+            ? "#43A047"
+            : "#55616A";
     const statusIcon =
       status.kind === "late"
         ? "alert-circle"
         : status.kind === "completed"
           ? "checkmark-circle"
-          : "time-outline";
+          : status.kind === "onTime"
+            ? "checkmark-circle"
+            : "time-outline";
     const statusLabel =
       status.kind === "late"
         ? `Atrasado · ${status.lateDays} ${status.lateDays === 1 ? "dia" : "dias"}`
         : status.kind === "completed"
           ? "Concluída"
-          : "Pendente";
+          : status.kind === "onTime"
+            ? "Em dia"
+            : "Pendente";
 
     return (
       <View style={styles.readingCard}>
