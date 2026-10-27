@@ -33,3 +33,21 @@ export function isReadingPlanLate(
 ): boolean {
   return getReadingPlanLateDays(plan, days, now) > 0;
 }
+
+export type ReadingStatus =
+  | { kind: "late"; lateDays: number }
+  | { kind: "completed" }
+  | { kind: "pending" };
+
+// Status shown on the "Leitura de Hoje" card. Precedence: late > completed > pending.
+// "Em dia" is never shown on the card: an unread reading that is not late is "Pendente".
+export function getReadingStatus(
+  plan: ReadingPlan,
+  days: ReadingPlanDay[],
+  reading: Pick<ReadingPlanDay, "isCompleted">,
+  now = new Date(),
+): ReadingStatus {
+  const lateDays = getReadingPlanLateDays(plan, days, now);
+  if (lateDays > 0) return { kind: "late", lateDays };
+  return reading.isCompleted ? { kind: "completed" } : { kind: "pending" };
+}

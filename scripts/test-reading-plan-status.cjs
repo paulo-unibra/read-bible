@@ -40,3 +40,14 @@ for (const [name, changes, days, now, expected] of [
 ]) {
   test(name, () => assert.equal(getReadingPlanLateDays({ ...plan, ...changes }, days, now), expected));
 }
+
+const { getReadingStatus } = loaded.exports;
+for (const [name, changes, reading, now, expected] of [
+  ['plano criado hoje, leitura não feita: pendente', {}, { isCompleted: false }, new Date(2026, 9, 18, 23, 59), 'pending'],
+  ['leitura de hoje feita: concluída', {}, { isCompleted: true }, new Date(2026, 9, 18, 23, 59), 'completed'],
+  ['dia anterior sem leitura: atrasado', {}, { isCompleted: false }, new Date(2026, 9, 19), 'late'],
+  ['atraso tem precedência sobre concluída', { completedDays: 0 }, { isCompleted: true }, new Date(2026, 9, 23), 'late'],
+  ['plano futuro: pendente', {}, { isCompleted: false }, new Date(2026, 9, 17), 'pending'],
+]) {
+  test(`status do card: ${name}`, () => assert.equal(getReadingStatus({ ...plan, ...changes }, [], reading, now).kind, expected));
+}

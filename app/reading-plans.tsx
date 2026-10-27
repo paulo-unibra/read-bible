@@ -20,7 +20,7 @@ import readingPlanService from "../services/ReadingPlanService";
 import tamagoshiService from "../services/TamagoshiService";
 import { ReadingPlan, ReadingPlanDay } from "../types";
 import { getNextPlanReading } from "../utils/nextPlanReading";
-import { getReadingPlanLateDays } from "../utils/readingPlanStatus";
+import { getReadingStatus, type ReadingStatus } from "../utils/readingPlanStatus";
 
 export default function ReadingPlansScreen() {
   const { theme: certificateTheme } = useThemeCustom();
@@ -249,11 +249,27 @@ export default function ReadingPlansScreen() {
       `${Math.min(100, Math.max(0, progressPercent))}%` as const;
     const totalDays = selectedPlan?.totalDays || 0;
     const readingSummary = getReadingSummary(item);
-    const lateDays = selectedPlan
-      ? getReadingPlanLateDays(selectedPlan, planDays)
-      : 0;
-    const isLate = lateDays > 0;
-    const statusColor = isLate ? "#C2410C" : "#43A047";
+    const status: ReadingStatus = selectedPlan
+      ? getReadingStatus(selectedPlan, planDays, item)
+      : { kind: item.isCompleted ? "completed" : "pending" };
+    const statusColor =
+      status.kind === "late"
+        ? "#C2410C"
+        : status.kind === "completed"
+          ? "#43A047"
+          : "#55616A";
+    const statusIcon =
+      status.kind === "late"
+        ? "alert-circle"
+        : status.kind === "completed"
+          ? "checkmark-circle"
+          : "time-outline";
+    const statusLabel =
+      status.kind === "late"
+        ? `Atrasado · ${status.lateDays} ${status.lateDays === 1 ? "dia" : "dias"}`
+        : status.kind === "completed"
+          ? "Concluída"
+          : "Pendente";
 
     return (
       <View style={styles.readingCard}>
@@ -262,19 +278,9 @@ export default function ReadingPlansScreen() {
             Leitura de Hoje - Dia {item.dayNumber}/{totalDays || "-"}
           </Text>
           <View style={styles.statusPill}>
-            <Ionicons
-              name={
-                isLate ? "alert-circle" : "checkmark-circle"
-              }
-              size={18}
-              color={statusColor}
-            />
+            <Ionicons name={statusIcon} size={18} color={statusColor} />
             <Text style={[styles.statusPillText, { color: statusColor }]}>
-              {isLate
-                ? `Atrasado · ${lateDays} ${lateDays === 1 ? "dia" : "dias"}`
-                : item.isCompleted
-                  ? "Concluída"
-                  : "Em dia"}
+              {statusLabel}
             </Text>
           </View>
         </View>
