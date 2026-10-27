@@ -17,7 +17,7 @@ import ReadingCompanion from "../components/ReadingCompanion";
 import TamagoshiMenuOption from "../components/TamagoshiMenuOption";
 import authService, { API_URL } from "../services/AuthService";
 import readingPlanService from "../services/ReadingPlanService";
-import tamagoshiService from "../services/TamagoshiService";
+import { readingMarkedFeedback } from "../services/ReadingMarked";
 import { ReadingPlan, ReadingPlanDay } from "../types";
 import { getNextPlanReading } from "../utils/nextPlanReading";
 import { getReadingStatus, type ReadingStatus } from "../utils/readingPlanStatus";
@@ -161,8 +161,9 @@ export default function ReadingPlansScreen() {
     if (isMarkingComplete) return;
     setIsMarkingComplete(true);
     try {
+      const feedback = readingMarkedFeedback.begin();
       await readingPlanService.markDayAsCompleted(day.id);
-      if (userId !== null) await tamagoshiService.sync(userId).catch(() => {});
+      await readingMarkedFeedback.finish(userId, feedback);
 
       await loadPlans();
 

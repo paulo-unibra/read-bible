@@ -55,3 +55,39 @@ test('store shows rewards one at a time, in order', () => {
   assert.equal(store.current(), null);
   assert.equal(events, 3);
 });
+
+test('store counts only accepted rewards', () => {
+  const { pointsRewardStore: store } = load('services/PointsReward.ts');
+  store.push({ points: 0, reasons: ['bonus'] });
+  assert.equal(store.count(), 0);
+  store.push({ points: 6, reasons: ['reading'] });
+  store.push({ points: 2, reasons: ['quiz'] });
+  assert.equal(store.count(), 2);
+});
+test('marking a reading plays the tap only when it earned no points', async () => {
+  const { pointsRewardStore: store } = load('services/PointsReward.ts');
+  let taps = 0;
+  let syncs = 0;
+  let award = 0;
+  const sync = async () => { syncs++; if (award) store.push({ points: award, reasons: ['reading'] }); };
+  const { readingMarkedFeedback } = load('services/ReadingMarked.ts', {
+    './PointsReward': { pointsRewardStore: store },
+    './PointsSound': { playReadingMarkedSound: () => { taps++; } },
+    './TamagoshiService': { __esModule: true, default: { sync } },
+  });
+  let baseline = readingMarkedFeedback.begin();
+  await readingMarkedFeedback.finish(1, baseline);
+  assert.deepEqual([syncs, taps], [1, 1], 'no points: tap');
+  award = 6;
+  baseline = readingMarkedFeedback.begin();
+  await readingMarkedFeedback.finish(1, baseline);
+  assert.deepEqual([syncs, taps], [2, 1], 'points: points effect instead of the tap');
+  award = 0;
+  baseline = readingMarkedFeedback.begin();
+  await readingMarkedFeedback.finish(null, baseline);
+  assert.deepEqual([syncs, taps], [2, 2], 'signed out: tap without syncing');
+  baseline = readingMarkedFeedback.begin();
+  store.push({ points: 6, reasons: ['reading'] });
+  await readingMarkedFeedback.finish(null, baseline);
+  assert.equal(taps, 2, 'points that arrived meanwhile also suppress the tap');
+});

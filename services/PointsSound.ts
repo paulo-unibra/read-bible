@@ -1,12 +1,13 @@
 import { createAudioPlayer, type AudioPlayer } from 'expo-audio';
 import { AppState } from 'react-native';
 
-const source = require('../assets/sounds/points-earned.wav');
+const pointsSource = require('../assets/sounds/points-earned.wav');
+const markedSource = require('../assets/sounds/reading-marked.wav');
 let current: AudioPlayer | null = null;
 
-// Short sound effect. It follows the device silent switch and is independent of the
+// Short sound effects. They follow the device silent switch and is independent of the
 // opt-in voice guides in AudioGuideSettings.
-export function playPointsSound(): boolean {
+function play(source: number): boolean {
   if (AppState.currentState !== 'active') return false;
   try {
     current?.remove();
@@ -23,3 +24,7 @@ export function playPointsSound(): boolean {
     return false;
   }
 }
+
+export const playPointsSound = () => play(pointsSource);
+// Soft tap for a reading marked as read that earned no points.
+export const playReadingMarkedSound = () => play(markedSource);

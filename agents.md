@@ -105,3 +105,9 @@ Toda pontuação do Tamagoshi deve mostrar **"+N pontos"** com **efeito sonoro e
 - **Apresentação**: `components/PointsRewardHost.tsx`, montado uma vez em `app/_layout.tsx`. Respeita "reduzir movimento" (sem faíscas nem escala) e anuncia a conquista para leitores de tela.
 - **Som**: `assets/sounds/points-earned.wav`, tocado por `services/PointsSound.ts`. Segue o botão de silêncio do aparelho e **não** depende do guia de voz (`AudioGuideSettings`, que é opcional e vem desligado).
 - **Nova fonte de pontos**: adicionar a regra na API, ajustar `getScoreGain` se precisar de rótulo próprio (hoje o que não é leitura nem questionário aparece como "Bônus") e cobrir em `scripts/test-points-reward.cjs`.
+
+### 6.1 Leitura marcada sem pontuação: toque suave
+
+- Toda leitura marcada como lida tem retorno sonoro. **Com pontos**: efeito de pontos (seção 6). **Sem pontos** (por exemplo, o dia já pontuou, ou o usuário está sem conta): toque curto `assets/sounds/reading-marked.wav`.
+- Implementação: `services/ReadingMarked.ts`. Chamar `readingMarkedFeedback.begin()` antes de marcar e `finish(userId, baseline)` depois de salvar. Ele sincroniza e toca o toque só se nenhum ponto novo foi enfileirado desde o `begin`.
+- Já usado em `reading-plans.tsx` ("Marcar como Lida"), `daily-reading.tsx` e `CompleteChapterButton` (leitura livre). Novas telas que marcam leitura devem usar o mesmo par `begin`/`finish`; não tocar o som direto.

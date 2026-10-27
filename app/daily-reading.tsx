@@ -1,6 +1,6 @@
 import Alert from '../services/AppFeedback';
 import CompleteChapterButton from "../components/CompleteChapterButton";
-import tamagoshiService from "../services/TamagoshiService";
+import { readingMarkedFeedback } from "../services/ReadingMarked";
 import { Ionicons } from "@expo/vector-icons";
 import { router, useLocalSearchParams } from "expo-router";
 import React, { useCallback, useEffect, useRef, useState } from "react";
@@ -256,6 +256,7 @@ export default function DailyReadingScreen() {
       console.log('  dayNumber:', dayNumber);
       
       setMarkingComplete(true);
+      const feedback = readingMarkedFeedback.begin();
 
       if (hasLocalPlan && todayDayId) {
         // Plano local
@@ -282,8 +283,7 @@ export default function DailyReadingScreen() {
         return;
       }
 
-      const companionUserId = authService.getUser()?.id;
-      if (companionUserId != null) await tamagoshiService.sync(companionUserId).catch(() => {});
+      await readingMarkedFeedback.finish(authService.getUser()?.id, feedback);
 
       console.log('🎉 [handleMarkComplete] Leitura marcada com sucesso, voltando...');
       

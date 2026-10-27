@@ -3,6 +3,7 @@ import { useFocusEffect } from 'expo-router';
 import React, { useCallback, useState } from 'react';
 import { Text, TouchableOpacity } from 'react-native';
 import authService from '../services/AuthService';
+import { readingMarkedFeedback } from '../services/ReadingMarked';
 import tamagoshiService from '../services/TamagoshiService';
 import readingPlanService from '../services/ReadingPlanService';
 import { dayKey } from '../utils/tamagoshi';
@@ -31,7 +32,9 @@ export default function CompleteChapterButton({ chapterKey, dark = false }: { ch
     setSaving(true);
     try {
       if ((await readingPlanService.getActivePlans()).length > 0) { setEnabled(false); return; }
+      const feedback = readingMarkedFeedback.begin();
       const result = await tamagoshiService.record(userId, 'reading'); setDone(true);
+      await readingMarkedFeedback.finish(null, feedback);
       if (!result.synced) Alert.alert('Leitura salva', 'Conecte-se à internet ainda hoje para sincronizar os pontos do ranking.');
     }
     catch { Alert.alert('Não foi possível registrar', 'Tente novamente para guardar a leitura de hoje.'); }
