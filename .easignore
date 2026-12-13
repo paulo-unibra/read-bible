@@ -32,6 +32,8 @@ app-example
 fastlane-mcp/
 *.apk
 *.aab
+/assets/falas_leituras/*
+!/assets/falas_leituras/*.mp3
 
 .aws/
 .codex/
