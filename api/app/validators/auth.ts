@@ -17,11 +17,7 @@ export const registerValidator = vine.compile(
       .trim()
       .regex(/^[a-fA-F0-9]{12}$/)
       .optional(),
-    password: vine
-      .string()
-      .minLength(8)
-      .maxLength(100)
-      .regex(/^(?=.*[A-Za-z])(?=.*\d).+$/),
+    password: vine.string().minLength(6).maxLength(100),
   })
 )
 
@@ -49,12 +45,16 @@ export const loginValidator = vine.compile(
   })
 )
 
-export const verifyEmailValidator = vine.compile(
+export const googleEmailValidator = vine.compile(vine.string().email().normalizeEmail())
+
+export const googleValidator = vine.compile(
   vine.object({
-    email: vine.string().trim().email().normalizeEmail(),
-    code: vine
+    idToken: vine.string().maxLength(8192),
+    password: vine.string().optional(),
+    inviteCode: vine
       .string()
       .trim()
-      .regex(/^\d{8}$/),
+      .regex(/^[a-fA-F0-9]{12}$/)
+      .optional(),
   })
 )

@@ -71,7 +71,6 @@ export default class ReferralsController {
       .from('invite_codes')
       .join('users', 'users.id', 'invite_codes.user_id')
       .where('invite_codes.code', code)
-      .where('users.email_verified', true)
       .first()
     if (!invitation) return response.notFound({ message: 'Convite não encontrado' })
     response.header('Cache-Control', 'no-store')
@@ -82,6 +81,6 @@ body{margin:0;background:#f4f9fc;color:#203947;font:17px/1.6 system-ui,sans-seri
 <main><h1>Uma leitura por dia. Uma jornada juntos.</h1><p>Você recebeu um convite para conhecer a Bíblia em Foco. No cadastro, informe este código opcional:</p>
 <code>${code}</code><a class="open" href="readbible://auth?mode=register&amp;invite=${code}">Abrir no aplicativo</a>
 <p>Ainda não tem o app? Instale, crie sua conta e digite o código acima.</p><nav><a href="https://play.google.com/store/apps/details?id=com.readbible.app">Baixar para Android</a><a href="https://apps.apple.com/app/id6758371735">Baixar para iPhone</a></nav>
-<small>Após a confirmação do seu e-mail, quem convidou recebe ${INVITE_HEALTH_REWARD} pontos no Tamagoshi no mês da confirmação.</small></main></html>`)
+<small>Ao concluir o cadastro, quem convidou recebe ${INVITE_HEALTH_REWARD} pontos no Tamagoshi.</small></main></html>`)
   }
 }

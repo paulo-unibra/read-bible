@@ -7,7 +7,7 @@ import emailService from '#services/email_service'
 
 // This suite sends no email. Run only against an isolated test database.
 test.group('Invitations', () => {
-  test('registration, optional code, verified reward, duplicates and public landing', async ({
+  test('registration, optional code, immediate reward, duplicates and public landing', async ({
     client,
     assert,
   }) => {
@@ -21,12 +21,12 @@ test.group('Invitations', () => {
         codes.set(email, code)
       }
     )
-    const password = 'ReferralTest12345'
+    const password = '123456'
     const inviter = await User.create({
       fullName: 'Inviter',
       email: `${prefix}-owner@example.invalid`,
       password,
-      emailVerified: true,
+      emailVerified: false,
     })
     const accessToken = await User.accessTokens.create(inviter)
     const token = accessToken.value!.release()
@@ -63,7 +63,8 @@ test.group('Invitations', () => {
       const register = await client
         .post('/auth/register')
         .json({ name: 'New Reader', email, password, inviteCode: invitation.code.toLowerCase() })
-      register.assertStatus(202)
+      register.assertStatus(200)
+      assert.isString(register.body().data.token)
       const registeredUser = await User.findByOrFail('email', email)
       const newbornPet = await db
         .from('tamagoshi_profiles')
@@ -78,13 +79,10 @@ test.group('Invitations', () => {
         .first()
       assert.equal(Number(newbornPoints!.total), 0)
 
-      const pending = await client.get('/referrals/me').header('Authorization', authorization)
-      assert.equal(pending.body().data.pendingInvites, 1)
-      assert.equal(pending.body().data.totalHealthPoints, 0)
       const optional = await client
         .post('/auth/register')
         .json({ name: 'No Invitation', email: noCodeEmail, password })
-      optional.assertStatus(202)
+      optional.assertStatus(200)
       const registeredWithoutInvite = await User.findByOrFail('email', noCodeEmail)
       const optionalPet = await db
         .from('tamagoshi_profiles')
@@ -92,29 +90,19 @@ test.group('Invitations', () => {
         .first()
       assert.isDefined(optionalPet)
 
-      const code = codes.get(email)
-      assert.isDefined(code)
-      const badVerification = await client
-        .post('/auth/verify-email')
-        .json({ email, code: '00000000' })
-      badVerification.assertStatus(200)
-      const unrewarded = await client.get('/referrals/me').header('Authorization', authorization)
-      assert.equal(unrewarded.body().data.totalHealthPoints, 0)
-      // Two simultaneous successful confirmations must award exactly once.
-      await Promise.all([
-        client.post('/auth/verify-email').json({ email, code }),
-        client.post('/auth/verify-email').json({ email, code }),
-      ])
+      assert.equal(codes.size, 0)
       const awarded = await client.get('/referrals/me').header('Authorization', authorization)
       assert.equal(awarded.body().data.confirmedInvites, 1)
       assert.equal(awarded.body().data.pendingInvites, 0)
       assert.equal(awarded.body().data.totalHealthPoints, 10)
       const petPoints = await client.get('/tamagoshi').header('Authorization', authorization)
       assert.equal(petPoints.body().data.score.points, 10)
-      await client.post('/auth/verify-email').json({ email, code })
-      await client
+      const login = await client.post('/auth/login').json({ email, password })
+      login.assertStatus(200)
+      const duplicate = await client
         .post('/auth/register')
         .json({ name: 'Existing Reader', email, password, inviteCode: invitation.code })
+      duplicate.assertStatus(409)
       // The owner cannot attach their own code to an already existing account.
       await client
         .post('/auth/register')

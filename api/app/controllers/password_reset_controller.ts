@@ -154,10 +154,10 @@ export default class PasswordResetController {
         })
       }
 
-      if (newPassword.length < 8 || !/[A-Za-z]/.test(newPassword) || !/\d/.test(newPassword)) {
+      if (typeof newPassword !== 'string' || newPassword.length < 6 || newPassword.length > 100) {
         return response.badRequest({
           success: false,
-          message: 'A senha deve ter pelo menos 8 caracteres, com letras e números',
+          message: 'A senha deve ter entre 6 e 100 caracteres',
         })
       }
 

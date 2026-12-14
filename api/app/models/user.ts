@@ -28,6 +28,9 @@ export default class User extends compose(BaseModel, AuthFinder) {
   declare emailVerified: boolean
 
   @column({ serializeAs: null })
+  declare googleSub: string | null
+
+  @column({ serializeAs: null })
   declare password: string
 
   @column()

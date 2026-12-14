@@ -3,13 +3,13 @@ import User from '#models/user'
 import db from '@adonisjs/lucid/services/db'
 import { INVITE_HEALTH_REWARD } from '#controllers/referrals_controller'
 import AuditLog from '#models/audit_log'
-import EmailVerification from '#models/email_verification'
-import emailService from '#services/email_service'
+import { google } from 'googleapis'
 import {
   loginValidator,
   registerValidator,
   updateProfileValidator,
-  verifyEmailValidator,
+  googleValidator,
+  googleEmailValidator,
 } from '#validators/auth'
 import type { HttpContext } from '@adonisjs/core/http'
 import { cuid } from '@adonisjs/core/helpers'
@@ -17,36 +17,102 @@ import app from '@adonisjs/core/services/app'
 import { unlink } from 'node:fs/promises'
 import { createReadStream, existsSync } from 'node:fs'
 import path from 'node:path'
-import { randomInt } from 'node:crypto'
+import { randomBytes } from 'node:crypto'
 import { DateTime } from 'luxon'
-import { matchesPublicToken, hashPublicToken } from '#utils/public_token'
+
+const googleClient = new google.auth.OAuth2()
 
 export default class AuthController {
   /**
    * Registrar novo usuário
    */
-  async register({ request, response }: HttpContext) {
-    const genericResponse = {
-      success: false,
-      requiresEmailVerification: true,
-      message:
-        'Se o cadastro puder ser concluído, enviaremos um código de confirmação. Se já possui conta, entre com seus dados.',
-    }
-
-    let data: { name: string; email: string; password: string; inviteCode?: string }
+  async register(ctx: HttpContext) {
+    let data
     try {
-      data = await request.validateUsing(registerValidator)
+      data = await ctx.request.validateUsing(registerValidator)
     } catch {
-      return response.badRequest({ success: false, message: 'Dados de cadastro inválidos' })
+      return ctx.response.badRequest({ success: false, message: 'Dados de cadastro inválidos' })
     }
+    return this.createAccount(ctx, data)
+  }
 
+  async google(ctx: HttpContext) {
+    const { request, response } = ctx
+    const audience = process.env.GOOGLE_WEB_CLIENT_ID?.trim()
+    if (!audience) {
+      return response
+        .status(503)
+        .send({ success: false, message: 'Login com Google indisponível.' })
+    }
+    const { idToken, inviteCode, password } = await request.validateUsing(googleValidator)
+    const ticket = await googleClient.verifyIdToken({ idToken, audience }).catch(() => null)
+    const profile = ticket?.getPayload()
+    if (!profile?.sub || !profile.email || profile.email_verified !== true) {
+      return response.unauthorized({
+        success: false,
+        message: 'Não foi possível validar a conta Google.',
+      })
+    }
+    const linked = await User.findBy('googleSub', profile.sub)
+    if (linked) return this.startSession(ctx, linked)
+
+    const email = await googleEmailValidator.validate(profile.email)
+    const existing = await User.findBy('email', email)
+    if (existing) {
+      // A coincidência de endereços não comprova acesso à conta local.
+      if (existing.googleSub) {
+        return response.conflict({
+          success: false,
+          message: 'Conta já vinculada a outro perfil Google.',
+        })
+      }
+      const owner = password && (await User.verifyCredentials(email, password).catch(() => null))
+      if (!owner || owner.id !== existing.id) {
+        return response.unauthorized({
+          success: false,
+          requiresPassword: true,
+          message: password
+            ? 'Senha incorreta.'
+            : 'Digite a senha da conta existente para vincular o Google.',
+        })
+      }
+      const updated = await db
+        .from('users')
+        .where('id', owner.id)
+        .whereNull('google_sub')
+        .where('password', owner.password)
+        .update({ google_sub: profile.sub, email_verified: true })
+      if (!Number(updated))
+        return response.conflict({ success: false, message: 'Tente entrar novamente.' })
+      return this.startSession(ctx, owner)
+    }
+    return this.createAccount(ctx, {
+      name: profile.name?.trim().slice(0, 100) || 'Leitor',
+      email,
+      password: randomBytes(32).toString('hex'),
+      googleSub: profile.sub,
+      inviteCode,
+    })
+  }
+
+  private async createAccount(
+    ctx: HttpContext,
+    data: {
+      name: string
+      email: string
+      password: string
+      inviteCode?: string
+      googleSub?: string
+    }
+  ) {
+    const { request, response } = ctx
+    const duplicate = { success: false, message: 'E-mail já cadastrado. Entre na sua conta.' }
     try {
       const invitation = data.inviteCode
         ? await db
             .from('invite_codes')
             .join('users', 'users.id', 'invite_codes.user_id')
             .where('invite_codes.code', data.inviteCode.toUpperCase())
-            .where('users.email_verified', true)
             .select('invite_codes.user_id')
             .first()
         : null
@@ -58,8 +124,7 @@ export default class AuthController {
       }
       const existingUser = await User.findBy('email', data.email)
       if (existingUser) {
-        if (!existingUser.emailVerified) await this.sendVerificationCode(existingUser)
-        return response.status(202).send(genericResponse)
+        return response.conflict(duplicate)
       }
 
       const user = await db.transaction(async (trx) => {
@@ -68,7 +133,8 @@ export default class AuthController {
             fullName: data.name,
             email: data.email,
             password: data.password,
-            emailVerified: false,
+            emailVerified: Boolean(data.googleSub),
+            googleSub: data.googleSub ?? null,
           },
           { client: trx }
         )
@@ -94,141 +160,41 @@ export default class AuthController {
         userAgent: request.header('user-agent') || null,
       })
 
-      await this.sendVerificationCode(user)
-      return response.status(202).send(genericResponse)
+      return await this.startSession(ctx, user)
     } catch (error) {
       const errorCode = error.code || error.cause?.code
       if (errorCode === 'ER_DUP_ENTRY' || errorCode === 'E_UNIQUE_VIOLATION') {
-        return response.status(202).send(genericResponse)
+        return response.conflict(duplicate)
       }
       console.error('Erro ao cadastrar usuário:', error)
       return response.internalServerError({ success: false, message: 'Erro ao processar cadastro' })
     }
   }
 
-  private async sendVerificationCode(user: User) {
-    const latest = await EmailVerification.query()
-      .where('user_id', user.id)
-      .orderBy('created_at', 'desc')
-      .first()
-
-    if (latest && Date.now() - latest.createdAt.toMillis() < 5 * 60_000) return
-
-    await EmailVerification.query()
-      .where('user_id', user.id)
-      .where('used', false)
-      .update({ used: true })
-
-    const code = randomInt(10_000_000, 100_000_000).toString()
-    await EmailVerification.create({
-      userId: user.id,
-      tokenHash: hashPublicToken(code),
-      attempts: 0,
-      used: false,
-      expiresAt: DateTime.now().plus({ minutes: 15 }),
-    })
-
-    void emailService
-      .sendEmailVerificationCode(user.email, code, user.fullName || 'Usuário')
-      .catch((error) =>
-        console.error('[AuthController] Falha ao enviar código de verificação:', error)
-      )
-  }
-
-  async verifyEmail({ request, response }: HttpContext) {
-    const genericResponse = {
-      success: true,
-      message: 'Se os dados forem válidos, a confirmação será concluída. Tente entrar na conta.',
-    }
-
-    let data: { email: string; code: string }
-    try {
-      data = await request.validateUsing(verifyEmailValidator)
-    } catch {
-      return response.ok(genericResponse)
-    }
-
-    try {
-      const user = await User.findBy('email', data.email)
-      if (!user || user.emailVerified) return response.ok(genericResponse)
-
-      const verification = await EmailVerification.query()
-        .where('user_id', user.id)
-        .where('used', false)
-        .where('expires_at', '>', DateTime.now().toSQL()!)
-        .orderBy('created_at', 'desc')
+  private async rewardInvite(user: User) {
+    await db.transaction(async (trx) => {
+      const referral = await trx
+        .from('user_referrals')
+        .where('referred_user_id', user.id)
+        .whereNull('rewarded_at')
+        .forUpdate()
         .first()
-
-      if (!verification || verification.attempts >= 5) return response.ok(genericResponse)
-
-      if (!matchesPublicToken(verification.tokenHash, data.code)) {
-        const updated = await EmailVerification.query()
-          .where('id', verification.id)
-          .where('used', false)
-          .where('attempts', '<', 5)
-          .increment('attempts', 1)
-        if (updated) {
-          const current = await EmailVerification.find(verification.id)
-          if (current && current.attempts >= 5) {
-            current.used = true
-            await current.save()
-          }
-        }
-        return response.ok(genericResponse)
-      }
-
-      await db.transaction(async (trx) => {
-        const locked = await User.query({ client: trx })
-          .where('id', user.id)
-          .forUpdate()
-          .firstOrFail()
-        if (locked.emailVerified) return
-        const current = await EmailVerification.query({ client: trx })
-          .where('id', verification.id)
-          .where('used', false)
-          .where('attempts', '<', 5)
-          .where('expires_at', '>', DateTime.now().toSQL()!)
-          .forUpdate()
-          .first()
-        if (!current || !matchesPublicToken(current.tokenHash, data.code)) return
-        locked.emailVerified = true
-        await locked.save()
-        await EmailVerification.query({ client: trx })
-          .where('user_id', user.id)
-          .where('used', false)
-          .update({ used: true })
-        const referral = await trx
+      if (referral) {
+        await trx
           .from('user_referrals')
-          .where('referred_user_id', user.id)
+          .where('id', referral.id)
           .whereNull('rewarded_at')
-          .first()
-        if (referral) {
-          await trx
-            .from('user_referrals')
-            .where('id', referral.id)
-            .whereNull('rewarded_at')
-            .update({ rewarded_at: DateTime.now().toSQL({ includeOffset: false }) })
-          await pointsService.award(
-            referral.referrer_id,
-            'invite',
-            DateTime.utc(),
-            referral.id,
-            trx
-          )
-        }
-      })
-
-      return response.ok(genericResponse)
-    } catch (error) {
-      console.error('[AuthController] Erro ao confirmar e-mail:', error)
-      return response.ok(genericResponse)
-    }
+          .update({ rewarded_at: DateTime.now().toSQL({ includeOffset: false }) })
+        await pointsService.award(referral.referrer_id, 'invite', DateTime.utc(), referral.id, trx)
+      }
+    })
   }
 
   /**
    * Fazer login
    */
-  async login({ request, response }: HttpContext) {
+  async login(ctx: HttpContext) {
+    const { request, response } = ctx
     try {
       const { email, password } = await request.validateUsing(loginValidator)
 
@@ -254,44 +220,38 @@ export default class AuthController {
         })
       }
 
-      if (!user.emailVerified) {
-        return response.unauthorized({
-          success: false,
-          message: 'Email ou senha incorretos',
-        })
-      }
-
-      // Gerar token
-      const token = await User.accessTokens.create(user)
-
-      await AuditLog.create({
-        userId: user.id,
-        action: 'auth.login',
-        entityType: 'user',
-        entityId: user.id,
-        details: { email: user.email },
-        ipAddress: request.ip(),
-        userAgent: request.header('user-agent') || null,
-      })
-
-      return response.ok({
-        success: true,
-        message: 'Login realizado com sucesso',
-        data: {
-          user: {
-            id: user.id,
-            name: user.fullName,
-            email: user.email,
-          },
-          token: token.value!.release(),
-        },
-      })
-    } catch (error) {
-      return response.unauthorized({
-        success: false,
-        message: 'Email ou senha incorretos',
-      })
+      return this.startSession(ctx, user)
+    } catch {
+      return response.unauthorized({ success: false, message: 'Email ou senha incorretos' })
     }
+  }
+
+  private async startSession({ request, response }: HttpContext, user: User) {
+    await this.rewardInvite(user).catch((error) => console.error('Erro ao premiar convite:', error))
+    const token = await User.accessTokens.create(user)
+
+    await AuditLog.create({
+      userId: user.id,
+      action: 'auth.login',
+      entityType: 'user',
+      entityId: user.id,
+      details: { email: user.email },
+      ipAddress: request.ip(),
+      userAgent: request.header('user-agent') || null,
+    })
+
+    return response.ok({
+      success: true,
+      message: 'Login realizado com sucesso',
+      data: {
+        user: {
+          id: user.id,
+          name: user.fullName,
+          email: user.email,
+        },
+        token: token.value!.release(),
+      },
+    })
   }
 
   /**

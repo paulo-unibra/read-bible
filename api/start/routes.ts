@@ -50,9 +50,7 @@ router.get('/', async () => {
 // Auth routes
 router.post('/auth/register', [AuthController, 'register']).use(middleware.rateLimit({ limit: 10 }))
 router.post('/auth/login', [AuthController, 'login']).use(middleware.rateLimit({ limit: 10 }))
-router
-  .post('/auth/verify-email', [AuthController, 'verifyEmail'])
-  .use(middleware.rateLimit({ limit: 5 }))
+router.post('/auth/google', [AuthController, 'google']).use(middleware.rateLimit({ limit: 10 }))
 router.post('/auth/logout', [AuthController, 'logout']).use(middleware.auth())
 router.get('/auth/me', [AuthController, 'me']).use(middleware.auth())
 router.get('/auth/stats', [AuthController, 'stats']).use(middleware.auth())

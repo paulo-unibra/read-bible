@@ -3,8 +3,6 @@ import User from '#models/user'
 import Quiz from '#models/quiz'
 import QuizQuestion from '#models/quiz_question'
 import QuizResult from '#models/quiz_result'
-import EmailVerification from '#models/email_verification'
-import { hashPublicToken } from '#utils/public_token'
 import { DateTime } from 'luxon'
 
 test.group('Public quiz security', () => {
@@ -129,7 +127,7 @@ test.group('Public quiz security', () => {
     }
   })
 
-  test('email verification enables login only after a valid code', async ({ client, assert }) => {
+  test('pending accounts can log in with their password alone', async ({ client, assert }) => {
     const email = `email-verification-${Date.now()}@example.invalid`
     const user = await User.create({
       fullName: 'Unverified Test User',
@@ -137,35 +135,17 @@ test.group('Public quiz security', () => {
       password: 'TemporaryTestPassword123',
       emailVerified: false,
     })
-    const code = '12345678'
-
     try {
-      await EmailVerification.create({
-        userId: user.id,
-        tokenHash: hashPublicToken(code),
-        attempts: 0,
-        used: false,
-        expiresAt: DateTime.now().plus({ minutes: 15 }),
-      })
+      const invalid = await client.post('/auth/login').json({ email, password: 'wrong' })
+      invalid.assertStatus(401)
 
       const unverifiedLogin = await client.post('/auth/login').json({
         email,
         password: 'TemporaryTestPassword123',
       })
-      unverifiedLogin.assertStatus(401)
-
-      const verifyResponse = await client.post('/auth/verify-email').json({ email, code })
-      verifyResponse.assertStatus(200)
-      const verifiedUser = await User.findOrFail(user.id)
-      assert.isTrue(verifiedUser.emailVerified)
-
-      const verifiedLogin = await client.post('/auth/login').json({
-        email,
-        password: 'TemporaryTestPassword123',
-      })
-      verifiedLogin.assertStatus(200)
+      unverifiedLogin.assertStatus(200)
+      assert.isString(unverifiedLogin.body().data.token)
     } finally {
-      await EmailVerification.query().where('user_id', user.id).delete()
       await user.delete()
     }
   })
