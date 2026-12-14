@@ -1,6 +1,7 @@
 import { playReadingVoice } from './ReadingVoice';
 import AsyncStorage from "@react-native-async-storage/async-storage";
 import Constants from "expo-constants";
+import { Platform, TurboModuleRegistry } from "react-native";
 
 export const API_URL =
   process.env.EXPO_PUBLIC_API_URL ||
@@ -17,7 +18,7 @@ export interface User {
 export interface AuthResponse {
   success: boolean;
   message: string;
-  requiresEmailVerification?: boolean;
+  requiresPassword?: boolean;
   data?: {
     user: User;
     token: string;
@@ -122,26 +123,25 @@ class AuthService {
     }
   }
 
-  async verifyEmail(email: string, code: string): Promise<AuthResponse> {
-    const response = await fetch(`${API_URL}/auth/verify-email`, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ email, code }),
-    });
-    return (await response.json()) as AuthResponse;
+  async loginWithGoogle(idToken: string, inviteCode?: string, password?: string) {
+    return this.authenticate('google', { idToken, inviteCode: inviteCode?.trim() || undefined, password });
   }
 
   /**
    * Fazer login
    */
   async login(email: string, password: string): Promise<AuthResponse> {
+    return this.authenticate('login', { email, password });
+  }
+
+  private async authenticate(method: 'google' | 'login', body: object): Promise<AuthResponse> {
     try {
-      const response = await fetch(`${API_URL}/auth/login`, {
+      const response = await fetch(`${API_URL}/auth/${method}`, {
         method: "POST",
         headers: {
           "Content-Type": "application/json",
         },
-        body: JSON.stringify({ email, password }),
+        body: JSON.stringify(body),
       });
 
       const data: AuthResponse = await response.json();
@@ -198,6 +198,19 @@ class AuthService {
       this.user = null;
       await AsyncStorage.removeItem("@auth_token");
       await AsyncStorage.removeItem("@auth_user");
+      await this.signOutFromGoogle();
+    }
+  }
+
+  // Sem isso o Google reaproveita a última conta e pula o seletor no próximo login.
+  private async signOutFromGoogle(): Promise<void> {
+    if (Platform.OS !== "android" && Platform.OS !== "ios") return;
+    if (!TurboModuleRegistry.get("RNGoogleSignin")) return;
+    try {
+      const { GoogleSignin } = await import("@react-native-google-signin/google-signin");
+      await GoogleSignin.signOut();
+    } catch (error) {
+      console.error("Erro ao encerrar sessão do Google:", error);
     }
   }
 

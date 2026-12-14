@@ -2,6 +2,10 @@ module.exports = ({ config }) => {
   return {
     ...config,
     plugins: [
+      ...(process.env.EXPO_PUBLIC_GOOGLE_IOS_CLIENT_ID ? [[
+        '@react-native-google-signin/google-signin',
+        { iosUrlScheme: process.env.EXPO_PUBLIC_GOOGLE_IOS_CLIENT_ID.split('.').reverse().join('.') },
+      ]] : []),
       "expo-sqlite",
       "expo-router",
       [

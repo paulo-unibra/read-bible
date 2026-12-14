@@ -5,6 +5,16 @@ type ReleaseNote = {
 
 // Adicione as notas sob a versão do app.json para exibir um novo aviso.
 export const releaseNotes: Readonly<Partial<Record<string, readonly ReleaseNote[]>>> = {
+  '1.1.3': [
+    {
+      title: 'Cadastro simplificado',
+      description: 'Crie uma conta com uma senha de pelo menos 6 caracteres e entre sem precisar confirmar seu e-mail por código.',
+    },
+    {
+      title: 'Entrar com o Google',
+      description: 'Escolha Continuar com Google no Android. Se já tiver uma conta com o mesmo e-mail, use sua senha atual uma vez para vinculá-la.',
+    },
+  ],
   '1.1.2': [
     {
       title: 'Tamagoshi e ranking mensal',

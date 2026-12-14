@@ -7,6 +7,7 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { getFocusColors } from '../constants/design';
 import { releaseNotes } from '../constants/releaseNotes';
 import { useThemeCustom } from '../hooks/theme-context';
+import DatabaseService from '../services/DatabaseService';
 
 const version = Constants.expoConfig?.version;
 const notes = version ? releaseNotes[version] : undefined;
@@ -22,8 +23,10 @@ export default function WhatsNewDialog() {
     if (!seenKey || loading) return;
 
     let active = true;
-    AsyncStorage.getItem(seenKey).then(seen => {
-      if (active && seen === null) setVisible(true);
+    AsyncStorage.getItem(seenKey).then(async seen => {
+      if (!active || seen !== null) return;
+      const bibles = await DatabaseService.getBibles();
+      if (active && bibles.some(bible => bible.isDownloaded)) setVisible(true);
     }).catch(() => {
       // Não bloquear a abertura do app se o armazenamento estiver indisponível.
     });

@@ -44,7 +44,7 @@ export default function InviteFriendsScreen() {
         <Text style={[styles.body, { color: colors.text }]}>Não foi possível carregar seu convite. Confira a conexão e tente novamente.</Text>
         <TouchableOpacity style={[styles.button, { backgroundColor: colors.blueDark }]} onPress={() => setAttempt(value => value + 1)} accessibilityRole="button"><Text style={styles.buttonText}>Tentar novamente</Text></TouchableOpacity>
       </> : <>
-        <Text style={[styles.body, { color: colors.muted }]}>Ganhe +{summary.rewardPerInvite} pontos por cadastro com seu código e e-mail confirmado.</Text>
+        <Text style={[styles.body, { color: colors.muted }]}>Ganhe +{summary.rewardPerInvite} pontos por cadastro com seu código.</Text>
         <Text style={[styles.label, { color: colors.muted }]}>Seu código</Text>
         <Text selectable style={[styles.code, { color: colors.text, backgroundColor: colors.surface }]}>{summary.code}</Text>
         <TouchableOpacity style={[styles.button, { backgroundColor: colors.blueDark }]} accessibilityRole="button" onPress={async () => {
