@@ -16,6 +16,7 @@ import Login from "./pages/Login";
 import Permissions from "./pages/Permissions";
 import Quizzes from "./pages/Quizzes";
 import ReadingPlanTemplates from "./pages/ReadingPlanTemplates";
+import Referrals from "./pages/Referrals";
 import Reports from "./pages/Reports";
 import Users from "./pages/Users";
 
@@ -38,6 +39,14 @@ function App() {
             element={
               <ProtectedRoute permission="gerenciar_usuarios">
                 <Users />
+              </ProtectedRoute>
+            }
+          />
+          <Route
+            path="/referrals"
+            element={
+              <ProtectedRoute permission="gerenciar_usuarios">
+                <Referrals />
               </ProtectedRoute>
             }
           />

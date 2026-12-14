@@ -31,6 +31,7 @@ const menuSections = [
     label: "Usuários & Acesso",
     items: [
       { path: "/users", icon: "👥", label: "Usuários", permission: "gerenciar_usuarios" },
+      { path: "/referrals", icon: "🎁", label: "Convites", permission: "gerenciar_usuarios" },
       { path: "/permissions", icon: "🔑", label: "Permissões", permission: "gerenciar_roles" },
     ],
   },

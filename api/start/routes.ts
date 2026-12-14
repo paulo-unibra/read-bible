@@ -13,6 +13,7 @@ const ReferralsController = () => import('#controllers/referrals_controller')
 const AchievementsController = () => import('#controllers/achievements_controller')
 const AdminAuthController = () => import('#controllers/Admin/auth_controller')
 const AdminAuditLogController = () => import('#controllers/Admin/audit_log_controller')
+const AdminReferralsController = () => import('#controllers/Admin/referrals_controller')
 const AdminQuizController = () => import('#controllers/Admin/quiz_controller')
 const AdminReadingPlanTemplateController = () =>
   import('#controllers/Admin/reading_plan_template_controller')
@@ -361,6 +362,17 @@ router
         // Audit logs
         router.get('/audit-logs', [AdminAuditLogController, 'index'])
         router.get('/audit-logs/actions', [AdminAuditLogController, 'actions'])
+
+        // Invitations (dados pessoais: exige gerenciar_usuarios também no servidor)
+        router
+          .group(() => {
+            router.get('/referrals', [AdminReferralsController, 'index'])
+            router.get('/referrals/stats', [AdminReferralsController, 'stats'])
+            router
+              .get('/referrals/export', [AdminReferralsController, 'export'])
+              .use(middleware.rateLimit({ limit: 10, windowMs: 60_000 }))
+          })
+          .use(middleware.admin({ permission: 'gerenciar_usuarios' }))
 
         router.get('/permissions', [AdminAuthController, 'listPermissions'])
         router.post('/permissions', [AdminAuthController, 'createPermission'])

@@ -32,7 +32,7 @@ const corsConfig = defineConfig({
   },
   methods: ['GET', 'HEAD', 'POST', 'PUT', 'PATCH', 'DELETE', 'OPTIONS'],
   headers: true,
-  exposeHeaders: [],
+  exposeHeaders: ['Content-Disposition'],
   credentials: true,
   maxAge: 90,
 })
