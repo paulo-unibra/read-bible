@@ -14,6 +14,7 @@ const AchievementsController = () => import('#controllers/achievements_controlle
 const AdminAuthController = () => import('#controllers/Admin/auth_controller')
 const AdminAuditLogController = () => import('#controllers/Admin/audit_log_controller')
 const AdminReferralsController = () => import('#controllers/Admin/referrals_controller')
+const AccountDeletionRequestsController = () => import('#controllers/account_deletion_requests_controller')
 const AdminQuizController = () => import('#controllers/Admin/quiz_controller')
 const AdminReadingPlanTemplateController = () =>
   import('#controllers/Admin/reading_plan_template_controller')
@@ -42,6 +43,9 @@ import router from '@adonisjs/core/services/router'
 import { middleware } from './kernel.js'
 
 const publicRateLimit = (limit: number) => middleware.rateLimit({ limit, windowMs: 60_000 })
+
+router.get('/excluir-conta', [AccountDeletionRequestsController, 'show']).use(publicRateLimit(60))
+router.post('/excluir-conta', [AccountDeletionRequestsController, 'store']).use(publicRateLimit(5))
 
 router.get('/', async () => {
   return {
@@ -387,6 +391,13 @@ router
             router
               .get('/referrals/export', [AdminReferralsController, 'export'])
               .use(middleware.rateLimit({ limit: 10, windowMs: 60_000 }))
+          })
+          .use(middleware.admin({ permission: 'gerenciar_usuarios' }))
+
+        router
+          .group(() => {
+            router.get('/requests', [AccountDeletionRequestsController, 'index'])
+            router.patch('/requests/:id/close', [AccountDeletionRequestsController, 'close'])
           })
           .use(middleware.admin({ permission: 'gerenciar_usuarios' }))
 

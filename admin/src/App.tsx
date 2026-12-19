@@ -18,6 +18,7 @@ import Quizzes from "./pages/Quizzes";
 import ReadingPlanTemplates from "./pages/ReadingPlanTemplates";
 import Referrals from "./pages/Referrals";
 import Reports from "./pages/Reports";
+import Requests from "./pages/Requests";
 import Users from "./pages/Users";
 
 function App() {
@@ -39,6 +40,14 @@ function App() {
             element={
               <ProtectedRoute permission="gerenciar_usuarios">
                 <Users />
+              </ProtectedRoute>
+            }
+          />
+          <Route
+            path="/requests"
+            element={
+              <ProtectedRoute permission="gerenciar_usuarios">
+                <Requests />
               </ProtectedRoute>
             }
           />

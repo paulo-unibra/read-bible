@@ -59,6 +59,8 @@ export default defineConfig({
   */
   preloads: [() => import('#start/routes'), () => import('#start/kernel')],
 
+  metaFiles: [{ pattern: 'resources/views/excluir-conta.html', reloadServer: false }],
+
   /*
   |--------------------------------------------------------------------------
   | Tests

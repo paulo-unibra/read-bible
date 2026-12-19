@@ -5,7 +5,7 @@ import { Ionicons } from "@expo/vector-icons";
 import { useLocalSearchParams, useRouter } from "expo-router";
 import * as ImagePicker from "expo-image-picker";
 import React, { useCallback, useEffect, useState } from "react";
-import { ActivityIndicator, Image, Modal, ScrollView, StyleSheet, Text, TextInput, TouchableOpacity, View } from 'react-native';
+import { ActivityIndicator, Image, Linking, Modal, ScrollView, StyleSheet, Text, TextInput, TouchableOpacity, View } from 'react-native';
 import { SafeAreaView } from "react-native-safe-area-context";
 import authService, { API_URL } from "../services/AuthService";
 import DatabaseService from "../services/DatabaseService";
@@ -22,6 +22,16 @@ interface UserStats {
   totalDays: number;
   planProgress: number;
 }
+
+const ACCOUNT_DELETION_URL = "https://bibliafoco.com.br/api/excluir-conta";
+
+const openAccountDeletion = async () => {
+  try {
+    await Linking.openURL(ACCOUNT_DELETION_URL);
+  } catch {
+    Alert.alert("Não foi possível abrir a página", `Acesse ${ACCOUNT_DELETION_URL} no navegador para solicitar a exclusão.`);
+  }
+};
 
 export default function ProfileScreen() {
   const router = useRouter();
@@ -731,6 +741,17 @@ export default function ProfileScreen() {
 
         {/* Actions */}
         <View style={styles.actionsSection}>
+          <TouchableOpacity
+            style={[styles.actionButton, { backgroundColor: colors.card }]}
+            accessibilityRole="link"
+            accessibilityHint="Abre a página de solicitação no navegador"
+            onPress={openAccountDeletion}
+          >
+            <Ionicons name="trash-outline" size={20} color={colors.error} />
+            <Text style={[styles.actionButtonText, { color: colors.error, fontSize: applyFontScale(16) }]}>
+              Solicitar exclusão da conta
+            </Text>
+          </TouchableOpacity>
           <TouchableOpacity
             style={[styles.actionButton, { backgroundColor: colors.error }]}
             onPress={handleLogout}

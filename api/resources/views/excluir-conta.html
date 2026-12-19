@@ -1,0 +1,38 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <title>Excluir conta | Bíblia em Foco</title>
+    <style>
+        body { margin: 0; background: #f7f5ff; color: #251d35; font: 1rem/1.6 system-ui, sans-serif; }
+        main { box-sizing: border-box; max-width: 46rem; margin: 2rem auto; padding: clamp(1rem, 5vw, 3rem); background: #fff; border-radius: 1rem; }
+        h1, h2 { line-height: 1.2; }
+        a { color: #512b91; overflow-wrap: anywhere; }
+        label { display: block; font-weight: 600; }
+        input { box-sizing: border-box; width: 100%; max-width: 26rem; padding: .7rem; font: inherit; border: 1px solid #81758f; border-radius: .5rem; }
+        button { padding: .7rem 1rem; background: #512b91; color: #fff; border: 0; border-radius: .5rem; font: inherit; font-weight: 600; cursor: pointer; }
+    </style>
+</head>
+<body>
+    <main>
+        <header>
+            <p>Bíblia em Foco</p>
+            <h1>Solicitar exclusão da conta</h1>
+        </header>
+        <p>Você pode solicitar a exclusão da sua conta do Bíblia em Foco e dos dados associados sem reinstalar o app ou fazer login.</p>
+        <h2>Como fazer o pedido</h2>
+        <p>Informe o e-mail associado à conta que você deseja excluir. O suporte verificará a titularidade antes de realizar qualquer exclusão. Não envie sua senha nem códigos de verificação.</p>
+        <!-- resultado -->
+        <form action="./excluir-conta" method="post">
+            <label for="email">E-mail da conta</label>
+            <input id="email" name="email" type="email" autocomplete="email" maxlength="254" required>
+            <p><button type="submit">Enviar solicitação</button></p>
+        </form>
+        <h2>Quais dados o pedido abrange</h2>
+        <p>O pedido abrange sua conta e os dados vinculados a ela nos sistemas do app, como nome, e-mail, perfil e foto, notas e conteúdo da Comunidade, progresso de leitura, resultados de quiz, conquistas e pontuação.</p>
+        <p>Se alguma informação precisar ser mantida por obrigação legal ou para prevenção de fraude, o suporte informará quais dados serão mantidos, o motivo e o prazo de retenção. A exclusão da conta do Bíblia em Foco não exclui sua Conta do Google.</p>
+        <p>Não tem mais acesso ao e-mail da conta? Fale com o <a href="mailto:pr838908@gmail.com">suporte</a> para verificar sua titularidade por outro meio.</p>
+    </main>
+</body>
+</html>
