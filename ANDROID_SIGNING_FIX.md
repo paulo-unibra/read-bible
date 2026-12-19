@@ -40,13 +40,13 @@ buildTypes {
 
 ### 2. ✅ Credenciais no gradle.properties
 
-As credenciais já estavam corretas em `android/gradle.properties`:
+As credenciais ficam em `android/gradle.properties` (pasta ignorada pelo git). A senha não é versionada:
 
 ```properties
 MYAPP_UPLOAD_STORE_FILE=../../upload-keystore.jks
 MYAPP_UPLOAD_KEY_ALIAS=upload
-MYAPP_UPLOAD_STORE_PASSWORD=z8618190
-MYAPP_UPLOAD_KEY_PASSWORD=z8618190
+MYAPP_UPLOAD_STORE_PASSWORD=<definida localmente; nunca versionar>
+MYAPP_UPLOAD_KEY_PASSWORD=<definida localmente; nunca versionar>
 ```
 
 ## Como Evitar o Problema no Futuro
@@ -159,3 +159,9 @@ cd android && ./gradlew clean
 # Verificar keystore
 keytool -list -v -keystore upload-keystore.jks -alias upload
 ```
+
+## Segredos da chave de upload
+
+- A senha do keystore (e da chave, que é a mesma) fica **somente** em `credentials.json` e `android/gradle.properties`, ambos ignorados pelo git, junto com `upload-keystore.jks`. Nunca coloque a senha em documentação ou commits.
+- A senha anterior foi exposta neste arquivo no histórico do git e foi **trocada em 19/12/2026**. A chave (impressão digital SHA1 `45:0E:A7:EC:64:97:F2:50:94:2F:73:DC:D6:5B:4B:37:3D:05:80:81`) não mudou, então a Play continua aceitando as atualizações.
+- Para trocar a senha de novo: faça backup do keystore fora do projeto, rode `keytool -storepasswd -keystore upload-keystore.jks -storepass:file <arquivo-com-a-senha-atual> -new:file <arquivo-com-a-nova>` (arquivos com permissão 600, para a senha não aparecer no histórico do shell), atualize `credentials.json` e `android/gradle.properties` e confirme que o SHA1 continua o mesmo.
