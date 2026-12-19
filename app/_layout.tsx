@@ -15,10 +15,12 @@ import "react-native-reanimated";
 import { ThemeProviderCustom } from "../hooks/theme-context";
 import { initializeAds } from "../services/AdService";
 import DatabaseService from "../services/DatabaseService";
+import { connectCommunity } from '../services/CommunityService';
 
 export default function RootLayout() {
   // Preferência do usuário, não apenas sistema
   const [userTheme, setUserTheme] = useState<"light" | "dark">("light");
+  useEffect(() => connectCommunity(), []);
   
   useEffect(() => {
     void audioGuideSettings.load();

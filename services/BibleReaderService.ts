@@ -838,6 +838,26 @@ export class BibleReaderService {
     return chapterCounts[bookId] || 1;
   }
 
+  async isCompleteTextBible(bibleId: string, fileName: string): Promise<boolean> {
+    if (bibleId === "sample-bible" || /\.audio$/i.test(fileName)) return false;
+
+    await this.openBible(bibleId, fileName);
+    const db = this.getBibleConnection(bibleId);
+    if (!db) return false;
+
+    const rows = await db.getAllAsync<{ Book: number; Chapter: number }>(
+      `SELECT DISTINCT Book, Chapter FROM Bible
+       WHERE Book BETWEEN 1 AND 66 AND Chapter > 0 AND TRIM(Scripture) <> ''`,
+    );
+    const chapters = new Set(rows.map(({ Book, Chapter }) => `${Book}:${Chapter}`));
+    for (let book = 1; book <= 66; book++) {
+      for (let chapter = 1; chapter <= this.getStandardChapterCount(book); chapter++) {
+        if (!chapters.has(`${book}:${chapter}`)) return false;
+      }
+    }
+    return true;
+  }
+
   private getStandardBooks(): Book[] {
     return Array.from({ length: 66 }, (_, index) => {
       const id = index + 1;

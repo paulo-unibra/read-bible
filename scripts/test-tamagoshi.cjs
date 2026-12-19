@@ -88,6 +88,7 @@ function service() {
     './AuthService': { __esModule: true, API_URL: 'https://example.invalid/api', default: { getUser: () => ({ id: session.id }), getToken: () => `token-${session.id}` } },
     '../utils/readingCompanion': { getCompanion: () => ({ name: 'Lumi' }) }, '../utils/tamagoshi': engine,
     './PointsReward': rewards, '../utils/pointsReward': pointsReward,
+    '../utils/rankAdvance': compile('utils/rankAdvance.ts'),
   }, fetcher);
   rewards.pointsRewardStore.reset();
   return { api: loaded.default, store, server, session, requests, rewards: rewards.pointsRewardStore };
@@ -207,6 +208,24 @@ test('primeira sincronização já cria o Tamagoshi ativo com zero pontos', asyn
   assert.equal(tamagoshiStatus(pet).points, 0);
   await api.sync(1);
   assert.equal(requests.filter(row => row.url.endsWith('/activate')).length, 1);
+});
+
+test('ultrapassagem confirmada é exibida uma vez mesmo com sincronizações simultâneas', async () => {
+  const { api, server, rewards } = service();
+  const pet = await api.sync(1);
+  const score = server.get(1).score;
+  Object.assign(score, { points: 12, position: 8 });
+  await api.sync(1);
+  rewards.finish(rewards.current().id);
+  Object.assign(score, { points: 18, position: 5 });
+  await Promise.all([api.sync(1), api.sync(1)]);
+  assert.equal(rewards.current().kind, 'points');
+  rewards.finish(rewards.current().id);
+  const rank = rewards.current();
+  assert.deepEqual([rank.kind, rank.from, rank.to, rank.seed], ['rank', 8, 5, pet.seed]);
+  rewards.finish(rank.id);
+  assert.equal(rewards.current(), null);
+  assert.equal((await api.get(1)).monthlyScore.position, 5);
 });
 test('perfil automaticamente recriado no servidor descarta histórico e pendências do pet anterior', async () => {
   const { api, server, store, requests } = service();

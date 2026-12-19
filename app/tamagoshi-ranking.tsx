@@ -1,4 +1,5 @@
 import { Ionicons } from '@expo/vector-icons';
+import { describePoints, formatPoints } from '../utils/pointsReward';
 import { useFocusEffect, useRouter } from 'expo-router';
 import React, { useCallback, useRef, useState } from 'react';
 import { ActivityIndicator, FlatList, StyleSheet, Text, TouchableOpacity, View } from 'react-native';
@@ -33,6 +34,7 @@ export default function TamagoshiRankingScreen() {
   }, [loadedMonth]));
   useFocusEffect(useCallback(() => {
     let active = true;
+    let unsubscribe: (() => void) | undefined;
     requestVersion.current++;
     nextPageRequest.current = null;
     paginationFailed.current = false;
@@ -46,11 +48,20 @@ export default function TamagoshiRankingScreen() {
         if (userId == null) { router.replace('/auth?mode=login'); return; }
         const pet = await tamagoshiService.sync(userId);
         const [result, theme] = await Promise.all([tamagoshiService.ranking(), DatabaseService.getSetting('theme')]);
-        if (active) { setData(result); setOwnPet(pet); setDark(theme === 'dark'); }
+        if (active) {
+          setData(result); setOwnPet(pet); setDark(theme === 'dark');
+          unsubscribe = tamagoshiService.subscribe(userId, (updated) => {
+            const before = pet?.monthlyScore;
+            const after = updated?.monthlyScore;
+            if (after && (after.points !== before?.points || after.position !== before?.position)) {
+              setAttempt(value => value + 1);
+            }
+          });
+        }
       } catch { if (active) setError(true); }
       finally { if (active) setLoading(false); }
     })();
-    return () => { active = false; requestVersion.current++; nextPageRequest.current = null; };
+    return () => { active = false; unsubscribe?.(); requestVersion.current++; nextPageRequest.current = null; };
   }, [attempt, router]));
   const loadNextPage = async (retry = false) => {
     if (!data || loading || !data.hasMore || nextPageRequest.current || (paginationFailed.current && !retry)) return;
@@ -87,7 +98,7 @@ export default function TamagoshiRankingScreen() {
   const renderEntry = (item: MonthlyRanking['entries'][number], onPodium = false) => <View
     key={item.userId}
     accessible
-    accessibilityLabel={`${item.userId === ownUserId ? 'Seu Tamagoshi, ' : ''}${item.position}º lugar, ${item.name}, ${item.points} pontos${onPodium ? ', pódio' : ''}`}
+    accessibilityLabel={`${item.userId === ownUserId ? 'Seu Tamagoshi, ' : ''}${item.position}º lugar, ${item.name}, ${describePoints(item.points)}${onPodium ? ', pódio' : ''}`}
     style={[styles.entry, { borderColor: colors.line }, onPodium && styles.podiumEntry,
       onPodium && { backgroundColor: item.position === 1 ? (dark ? '#302919' : '#FFF8E6') : colors.surface },
       item.userId === ownUserId && { backgroundColor: ownBackground },
@@ -98,7 +109,7 @@ export default function TamagoshiRankingScreen() {
       <Text style={[styles.name, { color: item.userId === ownUserId ? ownForeground : colors.text }, item.userId === ownUserId && styles.ownName]} numberOfLines={2}>{item.name}</Text>
       {item.userId === ownUserId && <Text style={[styles.ownCaption, { color: ownForeground }]}>Seu Tamagoshi</Text>}
     </View>
-    <Text style={[styles.points, { color: colors.text }]}>{item.points}</Text>
+    <Text style={[styles.points, { color: colors.text }]}>{formatPoints(item.points)}</Text>
   </View>;
   return <SafeAreaView style={[styles.screen, { backgroundColor: colors.screen }]}>
     <View style={[styles.header, { borderBottomColor: colors.line }]}>
@@ -113,15 +124,15 @@ export default function TamagoshiRankingScreen() {
       <View style={styles.summary}>
         <Text style={[styles.month, { color: colors.text }]}>{monthLabel}</Text>
         <Text style={[styles.subtitle, { color: colors.muted }]}>Zera no dia 1º · horário de Recife</Text>
-        {ownPet ? <View accessible accessibilityLabel={`Seu Tamagoshi, ${ownPet.name}, ${data.own.position ? `${data.own.position}º lugar, ` : ''}${data.own.points} pontos`}
+        {ownPet ? <View accessible accessibilityLabel={`Seu Tamagoshi, ${ownPet.name}, ${data.own.position ? `${data.own.position}º lugar, ` : ''}${describePoints(data.own.points)}`}
           style={[styles.ownCard, { backgroundColor: ownBackground }]}>
           <CompanionAvatar size={48} seed={ownPet.seed} catalogVersion={ownPet.catalogVersion ?? 1} mood="happy" />
           <View style={styles.nameColumn}>
             <Text style={[styles.ownCaption, { color: ownForeground }]}>Seu Tamagoshi</Text>
             <Text style={[styles.ownPetName, { color: colors.text }]} numberOfLines={2}>{tamagoshiDisplayName(ownPet.name)}</Text>
-            <Text style={[styles.subtitle, { color: ownForeground }]}>{data.own.position ? `${data.own.position}º lugar · ` : ''}{data.own.points} pontos</Text>
+            <Text style={[styles.subtitle, { color: ownForeground }]}>{data.own.position ? `${data.own.position}º lugar · ` : ''}{describePoints(data.own.points)}</Text>
           </View>
-        </View> : <Text style={[styles.own, { color: colors.blueDark }]}>{data.own.position ? `Você: ${data.own.position}º lugar · ` : 'Você: '}{data.own.points} pontos</Text>}
+        </View> : <Text style={[styles.own, { color: colors.blueDark }]}>{data.own.position ? `Você: ${data.own.position}º lugar · ` : 'Você: '}{describePoints(data.own.points)}</Text>}
       </View>
       <FlatList initialNumToRender={10} maxToRenderPerBatch={10} data={remaining} keyExtractor={item => String(item.userId)} contentContainerStyle={styles.list}
         onEndReached={() => { void loadNextPage(); }}

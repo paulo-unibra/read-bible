@@ -1,10 +1,11 @@
 import Alert from '../services/AppFeedback';
 import { Ionicons } from "@expo/vector-icons";
-import { useLocalSearchParams, useRouter } from "expo-router";
-import React, { useEffect, useState } from "react";
+import { useFocusEffect, useLocalSearchParams, useRouter } from "expo-router";
+import React, { useCallback, useState } from "react";
 import { ActivityIndicator, RefreshControl, ScrollView, StyleSheet, Text, TouchableOpacity, View } from 'react-native';
 import { useTheme } from "../hooks/theme-context";
 import NotesService, { VerseNote } from "../services/NotesService";
+import FormattedNote from '../components/FormattedNote';
 
 export default function VerseNotesScreen() {
   const router = useRouter();
@@ -21,11 +22,7 @@ export default function VerseNotesScreen() {
   const [loading, setLoading] = useState(true);
   const [refreshing, setRefreshing] = useState(false);
 
-  useEffect(() => {
-    loadNotes();
-  }, []);
-
-  const loadNotes = async (isRefresh = false) => {
+  const loadNotes = useCallback(async (isRefresh = false, isActive: () => boolean = () => true) => {
     try {
       if (isRefresh) {
         setRefreshing(true);
@@ -44,15 +41,23 @@ export default function VerseNotesScreen() {
         note.verseNumbers.includes(verseNumber),
       );
 
-      setNotes(verseNotes);
+      if (isActive()) setNotes(verseNotes);
     } catch (error) {
       console.error("Error loading notes:", error);
-      Alert.alert("Erro", "Não foi possível carregar as anotações");
+      if (isActive()) Alert.alert("Erro", "Não foi possível carregar as anotações");
     } finally {
-      setLoading(false);
-      setRefreshing(false);
+      if (isActive()) {
+        setLoading(false);
+        setRefreshing(false);
+      }
     }
-  };
+  }, [bookId, chapterNumber, verseNumber]);
+
+  useFocusEffect(useCallback(() => {
+    let active = true;
+    void loadNotes(false, () => active);
+    return () => { active = false; };
+  }, [loadNotes]));
 
   const handleEditNote = (note: VerseNote) => {
     // Navegar para tela de edição
@@ -249,10 +254,10 @@ export default function VerseNotesScreen() {
                       {formatDate(note.createdAt)}
                     </Text>
                   </View>
-                  {note.isPrivate && (
+                  {(note.isPrivate || note.communityHidden) && (
                     <View style={styles.privateBadge}>
                       <Ionicons name="lock-closed" size={12} color="#666" />
-                      <Text style={styles.privateBadgeText}>Privado</Text>
+                      <Text style={styles.privateBadgeText}>{note.communityHidden ? 'Oculta na Comunidade' : 'Privado'}</Text>
                     </View>
                   )}
                 </View>
@@ -268,9 +273,7 @@ export default function VerseNotesScreen() {
                 )}
 
                 {/* Note Content */}
-                <Text style={[styles.noteText, { color: colors.text }]}>
-                  {note.note}
-                </Text>
+                <FormattedNote style={[styles.noteText, { color: colors.text }]} content={note.note} font={note.font} />
 
                 {/* Action Buttons */}
                 <View style={styles.noteActions}>

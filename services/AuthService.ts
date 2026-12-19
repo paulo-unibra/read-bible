@@ -1,6 +1,7 @@
 import { playReadingVoice } from './ReadingVoice';
 import AsyncStorage from "@react-native-async-storage/async-storage";
 import Constants from "expo-constants";
+import { File as ExpoFile } from "expo-file-system";
 import { Platform, TurboModuleRegistry } from "react-native";
 
 export const API_URL =
@@ -53,18 +54,32 @@ export interface TodayReading {
 class AuthService {
   private token: string | null = null;
   private user: User | null = null;
+  private sessionListeners = new Set<() => void>();
+
+  subscribeToSession = (listener: () => void) => {
+    this.sessionListeners.add(listener);
+    return () => { this.sessionListeners.delete(listener); };
+  };
+
+  private setSession(token: string | null, user: User | null) {
+    const changed = token !== this.token;
+    this.token = token;
+    this.user = user;
+    if (changed) this.sessionListeners.forEach(listener => listener());
+  }
 
   /**
    * Inicializar serviço carregando dados do storage
    */
   async init() {
     try {
+      const initialToken = this.token;
+      if (initialToken) return;
       const token = await AsyncStorage.getItem("@auth_token");
       const userJson = await AsyncStorage.getItem("@auth_user");
 
-      if (token && userJson) {
-        this.token = token;
-        this.user = JSON.parse(userJson);
+      if (token && userJson && this.token === initialToken) {
+        this.setSession(token, JSON.parse(userJson));
       }
     } catch (error) {
       console.error("Erro ao inicializar auth:", error);
@@ -92,8 +107,7 @@ class AuthService {
       const data: AuthResponse = await response.json();
 
       if (data.success && data.data) {
-        this.token = data.data.token;
-        this.user = data.data.user;
+        this.setSession(data.data.token, data.data.user);
 
         await AsyncStorage.setItem("@auth_token", data.data.token);
         await AsyncStorage.setItem(
@@ -147,8 +161,7 @@ class AuthService {
       const data: AuthResponse = await response.json();
 
       if (data.success && data.data) {
-        this.token = data.data.token;
-        this.user = data.data.user;
+        this.setSession(data.data.token, data.data.user);
 
         await AsyncStorage.setItem("@auth_token", data.data.token);
         await AsyncStorage.setItem(
@@ -194,10 +207,11 @@ class AuthService {
     } catch (error) {
       console.error("Erro ao fazer logout:", error);
     } finally {
-      this.token = null;
-      this.user = null;
-      await AsyncStorage.removeItem("@auth_token");
-      await AsyncStorage.removeItem("@auth_user");
+      try {
+        await AsyncStorage.multiRemove(["@auth_token", "@auth_user"]);
+      } finally {
+        this.setSession(null, null);
+      }
       await this.signOutFromGoogle();
     }
   }
@@ -248,7 +262,7 @@ class AuthService {
   /**
    * Upload de foto de perfil
    */
-  async uploadProfilePicture(imageUri: string, mimeType: string, fileName: string): Promise<{ success: boolean; profilePicture?: string; message?: string }> {
+  async uploadProfilePicture(imageUri: string): Promise<{ success: boolean; synced?: boolean; profilePicture?: string; message?: string }> {
     try {
       if (!this.token) {
         throw new Error("Usuário não autenticado");
@@ -282,15 +296,12 @@ class AuthService {
       let lastMessage = "";
 
       for (const endpoint of endpoints) {
-        const formData = new FormData();
-        formData.append(endpoint.fieldName, {
-          uri: imageUri,
-          type: mimeType,
-          name: fileName,
-        } as any);
-
         let response: Response;
         try {
+          // O fetch do Expo não aceita o formato { uri, type, name } do React Native
+          // ("Unsupported FormDataPart implementation"); o File do expo-file-system é aceito.
+          const formData = new FormData();
+          formData.append(endpoint.fieldName, new ExpoFile(imageUri));
           response = await fetch(endpoint.url, {
             method: endpoint.method,
             headers: {
@@ -342,6 +353,7 @@ class AuthService {
 
           return {
             success: true,
+            synced: true,
             profilePicture,
             message: data?.message || "Foto de perfil atualizada com sucesso",
           };
@@ -356,11 +368,13 @@ class AuthService {
         await AsyncStorage.setItem("@auth_user", JSON.stringify(this.user));
       }
 
+      // A foto só existe neste aparelho: outros usuários (ex.: na Comunidade) não a veem.
       return {
         success: true,
+        synced: false,
         profilePicture: imageUri,
         message: hadNetworkError
-          ? "Sem conexão com o servidor para upload. A foto foi salva localmente neste aparelho."
+          ? `Sem conexão com o servidor para upload (${lastMessage || "falha de rede"}). A foto foi salva localmente neste aparelho.`
           : routeMissing
             ? "O servidor atual não suporta upload de foto. A imagem foi salva localmente neste aparelho."
             : hadServerError

@@ -12,6 +12,7 @@ import {
 import tamagoshiService from "../services/TamagoshiService";
 import type { ReadingPlan, ReadingPlanDay } from "../types";
 import { getCompanion } from "../utils/readingCompanion";
+import { describePoints, formatPoints } from "../utils/pointsReward";
 import {
   TAMAGOSHI_REWARDS,
   Tamagoshi,
@@ -41,6 +42,7 @@ export default function ReadingCompanion({
   const status = petData ? tamagoshiStatus(petData, clock) : null;
   const mood = status?.mood;
   const sleeping = status?.sleeping;
+  const bounceHeight = sleeping || !mood ? 0 : mood === 'joyful' ? -6 : -3;
   const enabled = petData !== null;
 
   useFocusEffect(
@@ -133,11 +135,11 @@ export default function ReadingCompanion({
 
   useFocusEffect(
     useCallback(() => {
-      if (reducedMotion || !mood || sleeping) return;
+      if (reducedMotion || bounceHeight === 0) return;
       const animation = Animated.loop(
         Animated.sequence([
           Animated.timing(bounce, {
-            toValue: mood === "joyful" ? -6 : -3,
+            toValue: bounceHeight,
             duration: 1100,
             useNativeDriver: true,
           }),
@@ -153,7 +155,7 @@ export default function ReadingCompanion({
         animation.stop();
         bounce.setValue(0);
       };
-    }, [bounce, reducedMotion, mood, sleeping]),
+    }, [bounce, reducedMotion, bounceHeight]),
   );
 
   if (!petData || !status) return null;
@@ -183,7 +185,7 @@ export default function ReadingCompanion({
       style={styles.container}
       onPress={() => router.push("/tamagoshi")}
       accessibilityRole="button"
-      accessibilityLabel={`${pet.species} ${displayName}, ${feeling.toLowerCase()}. ${status.points} pontos neste mês. Leitura: até ${TAMAGOSHI_REWARDS.reading} pontos por dia. Questionário: até ${TAMAGOSHI_REWARDS.quiz} pontos por dia. Ver pontos do Tamagoshi`}
+      accessibilityLabel={`${pet.species} ${displayName}, ${feeling.toLowerCase()}. ${describePoints(status.points)} neste mês. Leitura: até ${TAMAGOSHI_REWARDS.reading} pontos por dia. Questionário: até ${TAMAGOSHI_REWARDS.quiz} pontos por dia. Ver pontos do Tamagoshi`}
     >
       <View style={styles.row}>
         <View
@@ -211,7 +213,7 @@ export default function ReadingCompanion({
         </View>
         <View style={styles.health}>
           <Text style={styles.healthLabel}>Pontos</Text>
-          <Text style={styles.healthValue}>{status.points}</Text>
+          <Text style={styles.healthValue}>{formatPoints(status.points)}</Text>
         </View>
         <Ionicons name="chevron-forward" size={18} color="#496271" />
       </View>

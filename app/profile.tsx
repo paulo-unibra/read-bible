@@ -328,16 +328,7 @@ export default function ProfileScreen() {
     try {
       setUploadingImage(true);
 
-      const uri = asset.uri;
-      const mimeType = asset.mimeType || "image/jpeg";
-      const extension = uri.split(".").pop() || "jpg";
-      const fileName = `profile_${Date.now()}.${extension}`;
-
-      const result = await authService.uploadProfilePicture(
-        uri,
-        mimeType,
-        fileName,
-      );
+      const result = await authService.uploadProfilePicture(asset.uri);
 
       if (result.success && result.profilePicture) {
         setUserProfilePicture(result.profilePicture);
@@ -346,7 +337,7 @@ export default function ProfileScreen() {
           setUserProfilePicture(authUser.profilePicture);
         }
         Alert.alert(
-          "Sucesso",
+          result.synced === false ? "Foto não enviada ao servidor" : "Sucesso",
           result.message || "Foto de perfil atualizada!",
         );
       } else {

@@ -9,6 +9,7 @@ import authService from '../services/AuthService';
 import DatabaseService from '../services/DatabaseService';
 import tamagoshiService from '../services/TamagoshiService';
 import { getFocusColors } from '../constants/design';
+import { describePoints } from '../utils/pointsReward';
 import { Tamagoshi, tamagoshiDisplayName, tamagoshiStatus } from '../utils/tamagoshi';
 
 export default function TamagoshiScreen() {
@@ -29,11 +30,14 @@ export default function TamagoshiScreen() {
   const populate = (value: Tamagoshi) => { setPet(value); setName(value.name); };
   useFocusEffect(useCallback(() => {
     let active = true;
+    let unsubscribe: (() => void) | undefined;
     (async () => {
       try {
         await authService.init();
         const userId = authService.getUser()?.id;
+        if (!active) return;
         if (!userId) { router.replace('/auth?mode=login'); return; }
+        unsubscribe = tamagoshiService.subscribe(userId, setPet);
         const [saved, theme] = await Promise.all([tamagoshiService.get(userId), DatabaseService.getSetting('theme')]);
         if (active) { if (saved) { populate(saved); setLoading(false); } setDark(theme === 'dark'); }
         const rewarded = await tamagoshiService.sync(userId).catch(() => saved);
@@ -42,7 +46,7 @@ export default function TamagoshiScreen() {
       } catch { if (active) setError(true); }
       finally { if (active) setLoading(false); }
     })();
-    return () => { active = false; };
+    return () => { active = false; unsubscribe?.(); };
   }, [router]));
   const submit = async () => {
     const userId = authService.getUser()?.id;
@@ -71,7 +75,7 @@ export default function TamagoshiScreen() {
           <CompanionAvatar size={88} catalogVersion={pet.catalogVersion ?? 1} seed={pet.seed} mood={status.mood} sleeping={status.sleeping} />
           <View style={styles.petSummary}>
             <Text style={[styles.petName, { color: colors.text }]}>{tamagoshiDisplayName(pet.name)}</Text>
-            <Text style={[styles.body, { color: petAccent }]}>{status.points} pontos no mês</Text>
+            <Text style={[styles.body, { color: petAccent }]}>{describePoints(status.points)} no mês</Text>
             {status.sleeping && <View style={styles.sleepStatus}>
               <Ionicons name="moon-outline" size={14} color={petAccent} />
               <Text style={[styles.statusText, { color: petAccent }]}>Dormindo</Text>

@@ -3,9 +3,10 @@ import { useEffect, useState, useSyncExternalStore } from 'react';
 import { AccessibilityInfo, Animated, Easing, StyleSheet, Text, View } from 'react-native';
 import { getFocusColors } from '../constants/design';
 import { useThemeCustom } from '../hooks/theme-context';
-import { pointsRewardStore } from '../services/PointsReward';
+import { pointsRewardStore, type PointsReward } from '../services/PointsReward';
 import { playPointsSound } from '../services/PointsSound';
-import { describePoints, describeReasons } from '../utils/pointsReward';
+import { describePoints, describeReasons, formatPoints } from '../utils/pointsReward';
+import RankAdvanceCelebration from './RankAdvanceCelebration';
 
 const SPARKS = Array.from({ length: 8 }, (_, index) => index * (Math.PI / 4));
 const RADIUS = 92;
@@ -14,6 +15,13 @@ const HOLD_MS = 1500;
 // Global overlay: every Tamagoshi score gain shows "+N pontos" with a sound and animation.
 export default function PointsRewardHost() {
   const reward = useSyncExternalStore(pointsRewardStore.subscribe, pointsRewardStore.current, () => null);
+  if (!reward) return null;
+  return reward.kind === 'rank'
+    ? <RankAdvanceCelebration key={reward.id} reward={reward} />
+    : <PointsCelebration key={reward.id} reward={reward} />;
+}
+
+function PointsCelebration({ reward }: { reward: PointsReward }) {
   const { theme } = useThemeCustom();
   const colors = getFocusColors(theme === 'dark');
   const [pop] = useState(() => new Animated.Value(0));
@@ -21,7 +29,6 @@ export default function PointsRewardHost() {
   const [exit] = useState(() => new Animated.Value(0));
 
   useEffect(() => {
-    if (!reward) return;
     let disposed = false;
     let animation: Animated.CompositeAnimation | undefined;
     pop.setValue(0); burst.setValue(0); exit.setValue(0);
@@ -48,7 +55,6 @@ export default function PointsRewardHost() {
     return () => { disposed = true; animation?.stop(); };
   }, [reward, pop, burst, exit]);
 
-  if (!reward) return null;
   const opacity = Animated.multiply(pop.interpolate({ inputRange: [0, 0.3, 1], outputRange: [0, 1, 1] }), exit.interpolate({ inputRange: [0, 1], outputRange: [1, 0] }));
   const scale = pop.interpolate({ inputRange: [0, 1], outputRange: [0.4, 1] });
   const lift = exit.interpolate({ inputRange: [0, 1], outputRange: [0, -36] });
@@ -71,7 +77,7 @@ export default function PointsRewardHost() {
         ))}
         <View style={[styles.card, { backgroundColor: colors.surface }]}>
           <View style={styles.badge}><Ionicons name="star" size={30} color="#fff" /></View>
-          <Text style={[styles.points, { color: colors.text }]}>+{reward.points}</Text>
+          <Text style={[styles.points, { color: colors.text }]}>+{formatPoints(reward.points)}</Text>
           <Text style={[styles.label, { color: colors.muted }]}>{reward.points === 1 ? 'ponto conquistado' : 'pontos conquistados'}</Text>
           <Text style={styles.reason}>{describeReasons(reward.reasons)}</Text>
         </View>

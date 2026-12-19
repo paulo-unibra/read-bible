@@ -5,6 +5,34 @@ type ReleaseNote = {
 
 // Adicione as notas sob a versão do app.json para exibir um novo aviso.
 export const releaseNotes: Readonly<Partial<Record<string, readonly ReleaseNote[]>>> = {
+  '1.1.5': [
+    {
+      title: 'Comunidade de notas',
+      description: 'Suas notas agora são públicas por padrão e aparecem na Comunidade, no botão abaixo de Seu Plano. Você pode deixar qualquer nota privada quando quiser; as que você já tinha mantêm a visibilidade de antes. Curta, comente e acompanhe tudo pelo sininho.',
+    },
+    {
+      title: 'Notas livres e Minhas notas',
+      description: 'Na Comunidade, toque em + para escrever uma nota sem versículo. Filtre por livro, com ou sem versículo, e use Minhas notas para tornar cada nota pública ou privada com um toque.',
+    },
+    {
+      title: 'Anote do seu jeito',
+      description: 'Escreva em negrito, itálico ou sublinhado e escolha a fonte da nota. Na Leitura do Dia também dá para anotar: toque no número do versículo ou segure o texto.',
+    },
+    {
+      title: 'Pontos no Tamagoshi pelas notas',
+      description: 'Cada curtida de outro leitor em sua nota vale 1 ponto e cada comentário vale 1,5, com a pontuação atualizada na hora. Ao compartilhar uma nota, você ganha 3 pontos (uma vez por nota, até 3 notas por dia).',
+    },
+    {
+      title: 'Compartilhar e denunciar',
+      description: 'Compartilhe suas notas e as da Comunidade como imagem, com o versículo e o texto formatado, junto com o link para baixar o app. Se encontrar algo inadequado, use a bandeira para denunciar.',
+    },
+  ],
+  '1.1.4': [
+    {
+      title: 'Leitura do Dia sem tela em branco',
+      description: 'O app seleciona uma Bíblia completa com texto. Se precisar trocar ou baixar uma versão, a tela mostra um atalho.',
+    },
+  ],
   '1.1.3': [
     {
       title: 'Cadastro simplificado',

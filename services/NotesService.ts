@@ -1,4 +1,5 @@
 import AuthService, { API_URL } from "./AuthService";
+import type { NoteFont } from '../utils/noteFormatting';
 
 export interface VerseNote {
   id: number;
@@ -9,12 +10,79 @@ export interface VerseNote {
   verseNumbers: number[];
   verseText: string;
   note: string;
+  font?: NoteFont;
   isPrivate: boolean;
+  communityHidden?: boolean;
   createdAt: string;
   updatedAt: string;
 }
 
+// Qualquer nota do usuário; em notas livres (sem versículo) o livro, o capítulo e o texto são nulos.
+export interface NoteRecord {
+  id: number;
+  bookId: number | null;
+  bookName: string | null;
+  chapterNumber: number | null;
+  verseNumbers: number[];
+  verseText: string | null;
+  note: string;
+  font?: NoteFont;
+  isPrivate: boolean;
+  communityHidden?: boolean;
+}
+
+// O servidor pode devolver a lista de versículos como texto JSON, lista ou valor isolado.
+function toVerseNumbers(value: unknown): number[] {
+  let verses = value;
+  for (let depth = 0; depth < 2 && typeof verses === "string"; depth++) {
+    try { verses = JSON.parse(verses); } catch { return []; }
+  }
+  if (Array.isArray(verses)) return verses.map(Number).filter(Number.isFinite);
+  return typeof verses === "number" ? [verses] : [];
+}
+
 class NotesService {
+  private async authorized(path: string, method: string, body?: object): Promise<any> {
+    const token = AuthService.getToken();
+    if (!token) throw new Error("Usuário não autenticado");
+    const response = await fetch(`${API_URL}${path}`, {
+      method,
+      headers: { "Content-Type": "application/json", Authorization: `Bearer ${token}` },
+      body: body === undefined ? undefined : JSON.stringify(body),
+    });
+    const result = await response.json().catch(() => ({}));
+    if (!response.ok) throw new Error(result?.message || "Não foi possível concluir a operação");
+    return result.data;
+  }
+
+  async getNote(noteId: string | number): Promise<NoteRecord> {
+    const note = await this.authorized(`/notes/${noteId}`, "GET");
+    return { ...note, verseNumbers: toVerseNumbers(note.verseNumbers) };
+  }
+
+  // Nota sem versículo, criada direto na Comunidade. Pública por padrão.
+  async saveFreeNote(note: string, isPrivate: boolean, font?: NoteFont): Promise<NoteRecord> {
+    const saved = await this.authorized("/notes", "POST", { note, isPrivate, font });
+    return { ...saved, verseNumbers: [] };
+  }
+
+  async setVisibility(noteId: number | string, isPrivate: boolean): Promise<void> {
+    await this.authorized(`/notes/${noteId}`, "PUT", { isPrivate });
+  }
+
+  async updateNote(noteId: string, note: string, isPrivate: boolean, font?: NoteFont): Promise<void> {
+    const token = AuthService.getToken();
+    if (!token) throw new Error("Usuário não autenticado");
+
+    const response = await fetch(`${API_URL}/notes/${noteId}`, {
+      method: "PUT",
+      headers: { "Content-Type": "application/json", Authorization: `Bearer ${token}` },
+      body: JSON.stringify({ note, isPrivate, font }),
+    });
+
+    if (!response.ok) throw new Error("Não foi possível atualizar a anotação");
+  }
+
   // Salvar ou atualizar uma anotação
   async saveNote(
     bookId: number,
@@ -23,7 +91,8 @@ class NotesService {
     verseNumbers: number[],
     verseText: string,
     note: string,
-    isPrivate: boolean = true,
+    isPrivate?: boolean,
+    font?: NoteFont,
   ): Promise<VerseNote> {
     try {
       const token = await AuthService.getToken();
@@ -45,6 +114,7 @@ class NotesService {
           verseText,
           note,
           isPrivate,
+          font,
         }),
       });
 
@@ -83,7 +153,10 @@ class NotesService {
       }
 
       // Garantir que verseNumbers seja sempre um array
-      const notes = (result.data || []).map((note: any) => {
+      const notes = (result.data || [])
+        // Notas livres (sem versículo) não aparecem nas telas de versículos.
+        .filter((note: any) => note.bookId != null)
+        .map((note: any) => {
         let verseNumbers = note.verseNumbers;
 
         // Se for string, parsear
@@ -145,6 +218,7 @@ class NotesService {
   async getNotesByChapter(
     bookId: number,
     chapterNumber: number,
+    requireSuccess = false,
   ): Promise<VerseNote[]> {
     try {
       const token = await AuthService.getToken();
@@ -202,6 +276,7 @@ class NotesService {
       return notes;
     } catch (error) {
       console.error("Erro ao buscar anotações do capítulo:", error);
+      if (requireSuccess) throw error;
       return [];
     }
   }

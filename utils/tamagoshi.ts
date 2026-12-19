@@ -10,6 +10,10 @@ export function isTamagoshiPodium(position: number): boolean {
 export interface MonthlyScore {
   month: string;
   points: number;
+  position?: number | null;
+  noteLikePoints?: number;
+  noteCommentPoints?: number;
+  noteSharePoints?: number;
   readingDays: string[];
   readingHistory?: string[];
   quizDays: string[];

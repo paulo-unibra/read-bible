@@ -2,18 +2,22 @@ import Alert from '../services/AppFeedback';
 import CompleteChapterButton from "../components/CompleteChapterButton";
 import { readingMarkedFeedback } from "../services/ReadingMarked";
 import { Ionicons } from "@expo/vector-icons";
-import { router, useLocalSearchParams } from "expo-router";
+import { router, useFocusEffect, useLocalSearchParams } from "expo-router";
 import React, { useCallback, useEffect, useRef, useState } from "react";
-import { ActivityIndicator, Modal, ScrollView, StyleSheet, Text, TouchableOpacity, View } from 'react-native';
+import { ActivityIndicator, Animated, Easing, type GestureResponderEvent, Modal, ScrollView, StyleSheet, Text, type TextProps, TouchableOpacity, View } from 'react-native';
+import { useReducedMotion } from 'react-native-reanimated';
 import { SafeAreaView } from "react-native-safe-area-context";
+import Svg, { Path } from 'react-native-svg';
 import { IntroductionRenderer } from "../components/IntroductionRenderer";
 import authService, { TodayReading } from "../services/AuthService";
 import bibleReaderService from "../services/BibleReaderService";
 import DatabaseService from "../services/DatabaseService";
+import NotesService from "../services/NotesService";
 import readingPlanService from "../services/ReadingPlanService";
 import { formatBibleAbbreviation } from "../utils/bibleAbbreviation";
 
 interface ChapterContent {
+  bookId: number;
   bookName: string;
   chapterNumber: number;
   verses: { 
@@ -33,38 +37,111 @@ interface Bible {
   isDownloaded: boolean;
 }
 
-interface Reference {
-  verseNumber: number;
-  bookName: string;
-  chapterNumber: number;
-  text: string;
-}
+const VERSE_HOLD_MS = 500; // React Native Text's built-in long-press threshold.
+const VERSE_HOLD_FEEDBACK_DELAY_MS = 220;
+const VERSE_HOLD_MOVE_LIMIT = 8;
 
-interface Note {
-  verseNumber: number;
-  bookName: string;
-  chapterNumber: number;
-  text: string;
+function VerseHoldText({ onHold, waveColor, reduceMotion, ...textProps }: TextProps & {
+  onHold: () => void;
+  waveColor: string;
+  reduceMotion: boolean;
+}) {
+  const [progress] = useState(() => new Animated.Value(0));
+  const [holding, setHolding] = useState(false);
+  const feedbackTimer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
+  const touchOrigin = useRef<{ x: number; y: number } | null>(null);
+  const moved = useRef(false);
+
+  useEffect(() => () => {
+    clearTimeout(feedbackTimer.current);
+    progress.stopAnimation();
+  }, [progress]);
+
+  const start = () => {
+    if (moved.current) return;
+    clearTimeout(feedbackTimer.current);
+    feedbackTimer.current = setTimeout(() => {
+      progress.setValue(0);
+      setHolding(true);
+      if (reduceMotion) return;
+      Animated.timing(progress, {
+        toValue: 1,
+        duration: VERSE_HOLD_MS - VERSE_HOLD_FEEDBACK_DELAY_MS,
+        easing: Easing.linear,
+        useNativeDriver: false,
+        isInteraction: false,
+      }).start();
+    }, VERSE_HOLD_FEEDBACK_DELAY_MS);
+  };
+
+  const reset = () => {
+    clearTimeout(feedbackTimer.current);
+    progress.stopAnimation();
+    setHolding(false);
+  };
+
+  const rememberTouch = ({ nativeEvent }: GestureResponderEvent) => {
+    touchOrigin.current = { x: nativeEvent.pageX, y: nativeEvent.pageY };
+    moved.current = false;
+  };
+
+  const cancelOnMove = ({ nativeEvent }: GestureResponderEvent) => {
+    const origin = touchOrigin.current;
+    if (!origin || moved.current) return;
+    if (Math.hypot(nativeEvent.pageX - origin.x, nativeEvent.pageY - origin.y) >= VERSE_HOLD_MOVE_LIMIT) {
+      moved.current = true;
+      reset();
+    }
+  };
+
+  return (
+    <View style={styles.verseHoldArea} onTouchStart={rememberTouch} onTouchMove={cancelOnMove} onTouchCancel={reset}>
+      {holding && (
+        <Animated.View
+          pointerEvents="none"
+          style={[styles.verseHoldFill, { width: reduceMotion ? '100%' : progress.interpolate({ inputRange: [0, 1], outputRange: ['4%', '100%'] }) }]}
+        >
+          <View style={[StyleSheet.absoluteFill, { backgroundColor: waveColor, right: reduceMotion ? 0 : 10 }]} />
+          {!reduceMotion && (
+            <Svg style={styles.verseHoldEdge} width={11} height="100%" viewBox="0 0 11 60" preserveAspectRatio="none">
+              <Path fill={waveColor} d="M0 0H5C17 13-3 20 5 31S15 46 5 60H0Z" />
+            </Svg>
+          )}
+        </Animated.View>
+      )}
+      <Text {...textProps} suppressHighlighting onPressIn={start} onPressOut={reset} onLongPress={() => {
+        reset();
+        if (!moved.current) onHold();
+      }} />
+    </View>
+  );
 }
 
 export default function DailyReadingScreen() {
-  const params = useLocalSearchParams();
+  const { readings: readingsParam, hasLocalPlan: localPlanParam, todayDayId: dayIdParam, dayNumber: dayParam } = useLocalSearchParams<{
+    readings: string;
+    hasLocalPlan?: string;
+    todayDayId?: string;
+    dayNumber?: string;
+  }>();
+  const reduceMotion = useReducedMotion();
   const scrollViewRef = useRef<React.ComponentRef<typeof ScrollView>>(null);
+  // Returning from the note editor should keep the reader mounted and its scroll position intact.
+  const shouldRefreshBibles = useRef(true);
   const [chapters, setChapters] = useState<ChapterContent[]>([]);
-  const [loading, setLoading] = useState(true);
+  const [loadingBibles, setLoadingBibles] = useState(true);
+  const [loading, setLoading] = useState(false);
   const [theme, setTheme] = useState<"light" | "dark">("light");
   const [fontSizePref, setFontSizePref] = useState<"small" | "medium" | "large">("medium");
-  const [hasLocalPlan, setHasLocalPlan] = useState(false);
-  const [todayDayId, setTodayDayId] = useState<string | null>(null);
-  const [dayNumber, setDayNumber] = useState<number | null>(null);
+  const hasLocalPlan = localPlanParam === "true";
+  const todayDayId = dayIdParam || null;
+  const dayNumber = dayParam ? parseInt(dayParam, 10) : null;
   const [markingComplete, setMarkingComplete] = useState(false);
   const [scrollProgress, setScrollProgress] = useState(0);
   const [hasReachedEnd, setHasReachedEnd] = useState(false);
-  const [readings, setReadings] = useState<TodayReading[]>([]);
   const [availableBibles, setAvailableBibles] = useState<Bible[]>([]);
   const [currentBible, setCurrentBible] = useState<Bible | null>(null);
   const [showBibleSelector, setShowBibleSelector] = useState(false);
-  const [changingBible, setChangingBible] = useState(false);
   
   // Estados para referências
   const [currentReferences, setCurrentReferences] = useState<{text: string; reference: string; position: number}[]>([]);
@@ -78,152 +155,154 @@ export default function DailyReadingScreen() {
   // Estados para notas
   const [currentNotes, setCurrentNotes] = useState<string[]>([]);
   const [notesModalVisible, setNotesModalVisible] = useState(false);
+  const [annotatedVerses, setAnnotatedVerses] = useState<Set<string>>(new Set());
 
   useEffect(() => {
-    loadSettings();
-    loadBibles();
+    const loadSettings = async () => {
+      try {
+        const settings = await DatabaseService.getMultipleSettings(["fontSize", "theme"]);
+        const userFont = settings.fontSize as "small" | "medium" | "large" | null;
+        const userTheme = settings.theme as "light" | "dark" | null;
+        if (userFont) setFontSizePref(userFont);
+        if (userTheme) setTheme(userTheme);
+      } catch (error) {
+        console.error("Erro ao carregar configurações:", error);
+      }
+    };
+    void loadSettings();
   }, []);
 
-  useEffect(() => {
-    if (currentBible) {
-      loadChapters();
-    }
-  }, [currentBible]);
-
-  const loadSettings = async () => {
-    try {
-      const settings = await DatabaseService.getMultipleSettings(["fontSize", "theme"]);
-      const userFont = settings.fontSize as "small" | "medium" | "large" | null;
-      const userTheme = settings.theme as "light" | "dark" | null;
-      if (userFont) setFontSizePref(userFont);
-      if (userTheme) setTheme(userTheme);
-    } catch (error) {
-      console.error("Erro ao carregar configurações:", error);
-    }
-  };
-
-  const loadBibles = async () => {
-    try {
-      const bibles = await DatabaseService.getBibles();
-      const downloaded = bibles.filter((b) => b.isDownloaded);
-      setAvailableBibles(downloaded);
-
-      if (downloaded.length > 0) {
-        // Tentar recuperar a última Bíblia usada na leitura diária
-        const lastBibleId = await DatabaseService.getSetting("lastDailyReadingBibleId");
-        
-        if (lastBibleId) {
-          const lastBible = downloaded.find((b) => b.id === lastBibleId);
-          if (lastBible) {
-            setCurrentBible(lastBible);
-            return;
+  useFocusEffect(useCallback(() => {
+    if (!shouldRefreshBibles.current) return;
+    let active = true;
+    setLoadingBibles(true);
+    const loadBibles = async () => {
+      try {
+        const [bibles, preferredId] = await Promise.all([
+          DatabaseService.getBibles(),
+          DatabaseService.getSetting("lastDailyReadingBibleId").catch(() => null),
+        ]);
+        const complete: Bible[] = [];
+        for (const bible of bibles) {
+          if (!active) return;
+          if (!bible.isDownloaded) continue;
+          try {
+            if (await bibleReaderService.isCompleteTextBible(bible.id, bible.fileName)) {
+              complete.push(bible);
+            }
+          } catch (error) {
+            console.warn("Não foi possível verificar a versão da Bíblia:", bible.id, error);
           }
         }
-        
-        // Se não encontrou a última usada, usa a primeira disponível
-        setCurrentBible(downloaded[0]);
-      } else {
-        Alert.alert(
-          "Nenhuma Bíblia Disponível",
-          "Você precisa baixar pelo menos uma Bíblia.",
-          [
-            { text: "Cancelar", style: "cancel", onPress: () => router.back() },
-            {
-              text: "Baixar Bíblias",
-              onPress: () => router.push("/bible-manager"),
-            },
-          ]
-        );
-      }
-    } catch (error) {
-      console.error("Erro ao carregar Bíblias:", error);
-    }
-  };
-
-  const loadChapters = async () => {
-    if (!currentBible) return;
-
-    try {
-      setLoading(true);
-      // Parsear os readings do params
-      const readingsParam = params.readings as string;
-      const hasLocalPlanParam = params.hasLocalPlan === "true";
-      const todayDayIdParam = params.todayDayId as string | undefined;
-      const dayNumberParam = params.dayNumber ? parseInt(params.dayNumber as string) : null;
-
-      setHasLocalPlan(hasLocalPlanParam);
-      setTodayDayId(todayDayIdParam || null);
-      setDayNumber(dayNumberParam);
-
-      if (!readingsParam) {
-        Alert.alert("Erro", "Leituras não encontradas");
-        router.back();
-        return;
-      }
-
-      const parsedReadings: TodayReading[] = JSON.parse(readingsParam);
-      setReadings(parsedReadings);
-      console.log("Readings to load:", parsedReadings);
-
-      await bibleReaderService.openBible(currentBible.id, currentBible.fileName);
-
-      // Carregar todos os capítulos
-      const allChapters: ChapterContent[] = [];
-
-      for (const reading of parsedReadings) {
-        const books = await bibleReaderService.getBooks(currentBible.id);
-        const book = books.find(
-          (b) => b.name.toLowerCase() === reading.bookName.toLowerCase()
-        );
-
-        if (!book) {
-          console.warn(`Livro não encontrado: ${reading.bookName}`);
-          continue;
-        }
-
-        // Carregar todos os capítulos do range
-        for (
-          let chapterNum = reading.startChapter;
-          chapterNum <= reading.endChapter;
-          chapterNum++
-        ) {
-          const verses = await bibleReaderService.getVerses(
-            currentBible.id,
-            book.id,
-            chapterNum
-          );
-
-          allChapters.push({
-            bookName: reading.bookName,
-            chapterNumber: chapterNum,
-            verses: verses.map((v) => ({
-              number: v.number,
-              text: v.text,
-              titles: v.titles,
-              verseReferences: v.verseReferences,
-              notes: v.notes,
-            })),
-          });
-        }
-      }
-
-      setChapters(allChapters);
-      
-      // Reset scroll position when changing bible
-      if (scrollViewRef.current && changingBible) {
-        scrollViewRef.current.scrollTo({ y: 0, animated: false });
+        if (!active) return;
+        const preferred = complete.find((bible) => bible.id === preferredId) ?? complete[0];
+        shouldRefreshBibles.current = false;
+        setAvailableBibles(complete);
+        setChapters([]);
         setScrollProgress(0);
         setHasReachedEnd(false);
-        setChangingBible(false);
+        setLoading(Boolean(preferred));
+        setCurrentBible(preferred ? { ...preferred } : null);
+      } catch (error) {
+        console.error("Erro ao carregar Bíblias:", error);
+        if (active) {
+          setAvailableBibles([]);
+          setCurrentBible(null);
+          setChapters([]);
+          setLoading(false);
+        }
+      } finally {
+        if (active) setLoadingBibles(false);
       }
-    } catch (error) {
-      console.error("Erro ao carregar capítulos:", error);
-      Alert.alert("Erro", "Não foi possível carregar os capítulos");
-      router.back();
-    } finally {
-      setLoading(false);
+    };
+    void loadBibles();
+    return () => { active = false; };
+  }, []));
+
+  useFocusEffect(useCallback(() => {
+    let active = true;
+    void (async () => {
+      await authService.init();
+      if (!active) return;
+      const token = authService.getToken();
+      const notes = token ? await NotesService.getAllNotes() : [];
+      if (!active || authService.getToken() !== token) return;
+      setAnnotatedVerses(new Set(notes.flatMap(note => note.verseNumbers.map(verse =>
+        `${note.bookId}:${note.chapterNumber}:${verse}`,
+      ))));
+    })();
+    return () => { active = false; };
+  }, []));
+
+  useEffect(() => {
+    if (!currentBible) return;
+    let active = true;
+    const loadChapters = async () => {
+      try {
+        const parsedReadings: TodayReading[] = readingsParam ? JSON.parse(readingsParam) : [];
+        if (!parsedReadings.length) {
+          setChapters([]);
+          return;
+        }
+
+        await bibleReaderService.openBible(currentBible.id, currentBible.fileName);
+        const books = await bibleReaderService.getBooks(currentBible.id);
+        const allChapters: ChapterContent[] = [];
+
+        for (const reading of parsedReadings) {
+          if (!active) return;
+          const book = books.find(
+            (b) => b.name.trim().normalize("NFC").toLowerCase() ===
+              reading.bookName.trim().normalize("NFC").toLowerCase()
+          );
+          if (!book) throw new Error(`Livro não encontrado: ${reading.bookName}`);
+
+          for (let chapter = reading.startChapter; chapter <= reading.endChapter; chapter++) {
+            const verses = await bibleReaderService.getVerses(currentBible.id, book.id, chapter);
+            if (!active) return;
+            if (!verses.some((verse) => verse.text?.trim())) {
+              throw new Error(`Capítulo sem texto: ${reading.bookName} ${chapter}`);
+            }
+
+            allChapters.push({
+              bookId: book.id,
+              bookName: reading.bookName,
+              chapterNumber: chapter,
+              verses: verses.map((verse) => ({ ...verse, number: verse.verseNumber })),
+            });
+          }
+        }
+        if (active) setChapters(allChapters);
+      } catch (error) {
+        console.error("Erro ao carregar capítulos:", error);
+        if (active) setChapters([]);
+      } finally {
+        if (active) setLoading(false);
+      }
+    };
+    void loadChapters();
+    return () => { active = false; };
+  }, [currentBible, readingsParam]);
+
+  const openVerseAnnotation = useCallback((chapter: ChapterContent, verse: ChapterContent["verses"][number], hasNotes: boolean) => {
+    if (!authService.isAuthenticated()) {
+      Alert.alert("Login necessário", "Entre na sua conta para fazer anotações.", [
+        { text: "Cancelar", style: "cancel" },
+        { text: "Fazer login", onPress: () => router.push("/auth") },
+      ]);
+      return;
     }
-  };
+    router.push({
+      pathname: hasNotes ? "/verse-notes" : "/note-editor",
+      params: {
+        bookId: String(chapter.bookId),
+        bookName: chapter.bookName,
+        chapterNumber: String(chapter.chapterNumber),
+        verseNumber: String(verse.number),
+        verseText: verse.text,
+      },
+    });
+  }, []);
 
   const handleScroll = (event: any) => {
     const { contentOffset, contentSize, layoutMeasurement } = event.nativeEvent;
@@ -317,20 +396,28 @@ export default function DailyReadingScreen() {
     }
   };
 
+  const openBibleManager = () => {
+    shouldRefreshBibles.current = true;
+    router.push("/bible-manager");
+  };
+
+  const openBibleOptions = () => {
+    if (availableBibles.length > 0) setShowBibleSelector(true);
+    else openBibleManager();
+  };
+
   const handleChangeBible = async (bible: Bible) => {
+    if (!availableBibles.some((version) => version.id === bible.id)) return;
+    setShowBibleSelector(false);
+    setChapters([]);
+    setScrollProgress(0);
+    setHasReachedEnd(false);
+    setLoading(true);
+    setCurrentBible({ ...bible });
     try {
-      // Salvar a escolha do usuário
       await DatabaseService.saveSetting("lastDailyReadingBibleId", bible.id);
-      
-      setCurrentBible(bible);
-      setShowBibleSelector(false);
-      setChangingBible(true);
     } catch (error) {
       console.error("Erro ao salvar preferência de Bíblia:", error);
-      // Continua mesmo com erro ao salvar
-      setCurrentBible(bible);
-      setShowBibleSelector(false);
-      setChangingBible(true);
     }
   };
 
@@ -479,12 +566,13 @@ export default function DailyReadingScreen() {
     textSecondary: isDark ? "#b0b0b0" : "#666",
     accent: isDark ? "#90caf9" : "#2196F3",
     verseNumber: isDark ? "#64b5f6" : "#1976D2",
+    verseHold: isDark ? '#27455B' : '#D9EDFD',
     chapterDivider: isDark ? "#2b2b2b" : "#e0e0e0",
     progressBg: isDark ? "#2c2c2c" : "#e0e0e0",
     progressFill: "#4CAF50",
   };
 
-  if (loading) {
+  if (loadingBibles || loading) {
     return (
       <SafeAreaView style={[styles.container, { backgroundColor: colors.bg }]}>
         <View style={styles.centerContent}>
@@ -521,8 +609,10 @@ export default function DailyReadingScreen() {
           Leitura do Dia
         </Text>
         <TouchableOpacity 
-          onPress={() => setShowBibleSelector(true)}
+          onPress={openBibleOptions}
           style={styles.bibleButton}
+          accessibilityRole="button"
+          accessibilityLabel="Escolher versão da Bíblia"
         >
           <Ionicons name="book" size={24} color={colors.textPrimary} />
         </TouchableOpacity>
@@ -539,6 +629,28 @@ export default function DailyReadingScreen() {
       </View>
 
       {/* Content */}
+      {chapters.length === 0 ? (
+        <View style={[styles.centerContent, styles.emptyReading]}>
+          <Ionicons name="book-outline" size={36} color={colors.accent} />
+          <Text style={[styles.emptyReadingTitle, { color: colors.textPrimary, fontSize: applyFontScale(20) }]}>
+            {availableBibles.length === 0 ? "Baixe uma Bíblia completa" : "Não foi possível abrir esta leitura"}
+          </Text>
+          <Text style={[styles.emptyReadingText, { color: colors.textSecondary, fontSize: applyFontScale(16) }]}>
+            {availableBibles.length === 0
+              ? "A Leitura do Dia precisa de uma versão com texto do Antigo e do Novo Testamento."
+              : "Escolha uma Bíblia completa com texto para continuar."}
+          </Text>
+          <TouchableOpacity
+            accessibilityRole="button"
+            style={[styles.downloadMoreButton, { backgroundColor: colors.accent }]}
+            onPress={openBibleOptions}
+          >
+            <Text style={[styles.downloadMoreText, { fontSize: applyFontScale(16) }]}>
+              {availableBibles.length > 0 ? "Escolher versão" : "Baixar Bíblia completa"}
+            </Text>
+          </TouchableOpacity>
+        </View>
+      ) : (
       <ScrollView
         ref={scrollViewRef}
         style={styles.scrollView}
@@ -546,6 +658,11 @@ export default function DailyReadingScreen() {
         onScroll={handleScroll}
         scrollEventThrottle={16}
       >
+        {chapters.some(chapter => chapter.chapterNumber > 0) && (
+          <Text style={[styles.annotationHint, { color: colors.textSecondary }]}>
+            Segure o texto ou toque no número do versículo para anotar.
+          </Text>
+        )}
         {chapters.map((chapter, index) => (
           <View key={`${chapter.bookName}-${chapter.chapterNumber}`}>
             {/* Chapter header */}
@@ -576,7 +693,14 @@ export default function DailyReadingScreen() {
               </View>
             ) : (
             <View style={styles.versesContainer}>
-              {chapter.verses.map((verse, index) => (
+              {chapter.verses.map((verse, index) => {
+                const canAnnotate = chapter.chapterNumber > 0 && Number.isSafeInteger(verse.number) && verse.number > 0;
+                const hasNotes = annotatedVerses.has(`${chapter.bookId}:${chapter.chapterNumber}:${verse.number}`);
+                const annotate = canAnnotate ? () => openVerseAnnotation(chapter, verse, hasNotes) : undefined;
+                const numberStyle = [styles.verseNumber, { color: colors.verseNumber, fontSize: applyFontScale(12) }];
+                const textStyle = [styles.verseText, { color: colors.textPrimary, fontSize: applyFontScale(16) }];
+                const verseContent = renderVerseText(verse, chapter.bookName, chapter.chapterNumber);
+                return (
                 <View key={verse.number || index} style={styles.verseContainer}>
                   {/* Titles (if any) */}
                   {verse.titles && verse.titles.length > 0 && (
@@ -611,22 +735,27 @@ export default function DailyReadingScreen() {
 
                   {/* Verse number and text */}
                   <View style={styles.verseRow}>
-                    <Text
-                      style={[
-                        styles.verseNumber,
-                        { color: colors.verseNumber, fontSize: applyFontScale(12) },
-                      ]}
-                    >
-                      {verse.number || index + 1}
-                    </Text>
-                    <View style={{ flex: 1 }}>
-                      <Text style={[styles.verseText, { color: colors.textPrimary, fontSize: applyFontScale(16) }]}>
-                        {renderVerseText(verse, chapter.bookName, chapter.chapterNumber)}
-                      </Text>
-                    </View>
+                    {annotate ? (
+                      <TouchableOpacity
+                        onPress={annotate}
+                        hitSlop={{ top: 6, bottom: 6, left: 8, right: 4 }}
+                        accessibilityRole="button"
+                        accessibilityLabel={`${hasNotes ? "Ver anotações de" : "Anotar"} ${chapter.bookName} ${chapter.chapterNumber}:${verse.number}`}
+                        style={styles.verseNumberButton}
+                      >
+                        <Text style={numberStyle}>{verse.number}</Text>
+                        {hasNotes && <Ionicons name="document-text-outline" size={14} color={colors.verseNumber} />}
+                      </TouchableOpacity>
+                    ) : <Text style={[numberStyle, styles.verseNumberButton]}>{verse.number || index + 1}</Text>}
+                    {annotate ? (
+                      <VerseHoldText style={textStyle} onHold={annotate} waveColor={colors.verseHold} reduceMotion={reduceMotion}>
+                        {verseContent}
+                      </VerseHoldText>
+                    ) : <View style={styles.verseHoldArea}><Text style={textStyle}>{verseContent}</Text></View>}
                   </View>
                 </View>
-              ))}
+                );
+              })}
             </View>
             )}
 
@@ -669,6 +798,7 @@ export default function DailyReadingScreen() {
         {/* Spacing at the end */}
         <View style={{ height: 40 }} />
       </ScrollView>
+      )}
 
       {/* Floating progress indicator */}
       {scrollProgress > 0 && scrollProgress < 95 && (
@@ -742,7 +872,7 @@ export default function DailyReadingScreen() {
               style={[styles.downloadMoreButton, { backgroundColor: colors.accent }]}
               onPress={() => {
                 setShowBibleSelector(false);
-                router.push("/bible-manager");
+                openBibleManager();
               }}
             >
               <Ionicons name="download-outline" size={20} color="#fff" />
@@ -776,7 +906,7 @@ export default function DailyReadingScreen() {
             <ScrollView
               horizontal
               showsHorizontalScrollIndicator={false}
-              style={[styles.referenceLinksContainer, { backgroundColor: colors.background }]}
+              style={[styles.referenceLinksContainer, { backgroundColor: colors.bg }]}
               contentContainerStyle={styles.referenceLinksContent}
             >
               <View style={styles.referenceTabs}>
@@ -852,7 +982,7 @@ export default function DailyReadingScreen() {
               </View>
             ) : selectedReferenceVerse ? (
               <View style={styles.referenceContentContainer}>
-                <View style={[styles.referenceVerseCard, { backgroundColor: colors.background }]}>
+                <View style={[styles.referenceVerseCard, { backgroundColor: colors.bg }]}>
                   <View style={styles.referenceVerseHeader}>
                     <Text style={[styles.referenceVerseTitle, { color: colors.textPrimary }]}>
                       {`${selectedReferenceBookName} ${selectedReferenceVerse.chapterNumber}:${selectedReferenceVerse.verseNumber}`}
@@ -935,6 +1065,17 @@ const styles = StyleSheet.create({
     justifyContent: "center",
     alignItems: "center",
   },
+  emptyReading: {
+    paddingHorizontal: 24,
+    gap: 12,
+  },
+  emptyReadingTitle: {
+    fontWeight: "700",
+    textAlign: "center",
+  },
+  emptyReadingText: {
+    textAlign: "center",
+  },
   loadingText: {
     fontSize: 16,
     color: "#666",
@@ -989,6 +1130,10 @@ const styles = StyleSheet.create({
   versesContainer: {
     gap: 12,
   },
+  annotationHint: {
+    fontSize: 13,
+    marginBottom: 12,
+  },
   verseContainer: {
     marginBottom: 4,
   },
@@ -1006,15 +1151,35 @@ const styles = StyleSheet.create({
     fontSize: 12,
     fontWeight: "600",
     color: "#1976D2",
-    marginRight: 8,
     marginTop: 2,
+  },
+  verseNumberButton: {
     minWidth: 24,
+    marginRight: 8,
+    alignItems: "flex-start",
   },
   verseText: {
     flex: 1,
     fontSize: 16,
     lineHeight: 24,
     color: "#333",
+  },
+  verseHoldArea: {
+    flex: 1,
+    borderRadius: 5,
+    overflow: 'hidden',
+  },
+  verseHoldFill: {
+    position: 'absolute',
+    top: 0,
+    bottom: 0,
+    left: 0,
+    overflow: 'hidden',
+  },
+  verseHoldEdge: {
+    position: 'absolute',
+    right: 0,
+    top: 0,
   },
   referenceMarker: {
     color: "#2196F3",

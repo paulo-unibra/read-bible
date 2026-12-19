@@ -4,6 +4,7 @@ import { soundEffectsSettings } from './SoundEffectsSettings';
 
 const pointsSource = require('../assets/sounds/points-earned.wav');
 const markedSource = require('../assets/sounds/reading-marked.wav');
+const rankSource = require('../assets/sounds/rank-advance.wav');
 let current: AudioPlayer | null = null;
 
 // Short sound effects. They follow the device silent switch and is independent of the
@@ -27,6 +28,7 @@ function play(source: number): boolean {
 }
 
 export const playPointsSound = () => play(pointsSource);
+export const playRankAdvanceSound = () => play(rankSource);
 // Soft tap for a reading marked as read that earned no points.
 export const playReadingMarkedSound = () => play(markedSource);
 

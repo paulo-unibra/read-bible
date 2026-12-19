@@ -2,10 +2,11 @@ import Alert from '../services/AppFeedback';
 import { Ionicons } from "@expo/vector-icons";
 import { useFocusEffect, useRouter } from "expo-router";
 import React, { useCallback, useEffect, useState } from "react";
+import FormattedNote from '../components/FormattedNote';
 import { ActivityIndicator, Modal, SafeAreaView, ScrollView, StyleSheet, Text, TouchableOpacity, View } from 'react-native';
 import { useTheme } from "../hooks/theme-context";
 import BibleReaderService from "../services/BibleReaderService";
-import { DatabaseService } from "../services/DatabaseService";
+import DatabaseService from "../services/DatabaseService";
 import NotesService, { VerseNote } from "../services/NotesService";
 
 interface BibleBook {
@@ -106,7 +107,7 @@ export default function MyNotesScreen() {
     }
   };
 
-  const handleDeleteNote = async (noteId: string) => {
+  const handleDeleteNote = async (noteId: number) => {
     Alert.alert(
       "Excluir Anotação",
       "Tem certeza que deseja excluir esta anotação?",
@@ -143,96 +144,6 @@ export default function MyNotesScreen() {
     });
   };
 
-  const renderFormattedText = (text: string) => {
-    const parts: React.ReactNode[] = [];
-    let currentIndex = 0;
-    let key = 0;
-
-    // Patterns for markdown
-    const patterns = [
-      { regex: /\*\*(.*?)\*\*/g, style: styles.boldText }, // Bold
-      { regex: /\*(.*?)\*/g, style: styles.italicText }, // Italic
-      { regex: /__(.*?)__/g, style: styles.underlineText }, // Underline
-      { regex: /~~(.*?)~~/g, style: styles.strikethroughText }, // Strikethrough
-    ];
-
-    // Split by line to handle bullet lists
-    const lines = text.split("\n");
-
-    lines.forEach((line, lineIndex) => {
-      if (line.trim().startsWith("- ")) {
-        // Bullet list item
-        parts.push(
-          <Text key={`line-${lineIndex}`} style={styles.bulletItem}>
-            • {line.substring(2)}
-          </Text>,
-        );
-      } else {
-        // Process inline formatting
-        let processedLine = line;
-        let tempParts: React.ReactNode[] = [];
-        let lastIndex = 0;
-
-        // Find all matches for all patterns
-        const allMatches: Array<{
-          index: number;
-          length: number;
-          text: string;
-          style: any;
-        }> = [];
-
-        patterns.forEach(({ regex, style }) => {
-          let match;
-          while ((match = regex.exec(line)) !== null) {
-            allMatches.push({
-              index: match.index,
-              length: match[0].length,
-              text: match[1],
-              style,
-            });
-          }
-        });
-
-        // Sort matches by index
-        allMatches.sort((a, b) => a.index - b.index);
-
-        // Build the parts
-        allMatches.forEach((match, i) => {
-          if (match.index > lastIndex) {
-            tempParts.push(line.substring(lastIndex, match.index));
-          }
-          tempParts.push(
-            <Text key={`match-${i}`} style={match.style}>
-              {match.text}
-            </Text>,
-          );
-          lastIndex = match.index + match.length;
-        });
-
-        if (lastIndex < line.length) {
-          tempParts.push(line.substring(lastIndex));
-        }
-
-        if (tempParts.length === 0) {
-          tempParts.push(line);
-        }
-
-        parts.push(
-          <Text key={`line-${lineIndex}`} style={styles.noteText}>
-            {tempParts}
-          </Text>,
-        );
-      }
-
-      // Add line break except for last line
-      if (lineIndex < lines.length - 1) {
-        parts.push(<Text key={`br-${lineIndex}`}>{"\n"}</Text>);
-      }
-    });
-
-    return <Text>{parts}</Text>;
-  };
-
   const renderNoteCard = (note: VerseNote) => {
     const verseReference =
       note.verseNumbers.length === 1
@@ -263,12 +174,12 @@ export default function MyNotesScreen() {
             {new Date(note.updatedAt).toLocaleDateString("pt-BR")}
           </Text>
         </View>
-        <Text
+        <FormattedNote
           style={[styles.notePreview, { color: colors.textSecondary }]}
           numberOfLines={3}
-        >
-          {note.note}
-        </Text>
+          content={note.note}
+          font={note.font}
+        />
       </TouchableOpacity>
     );
   };
@@ -276,7 +187,7 @@ export default function MyNotesScreen() {
   if (loading) {
     return (
       <SafeAreaView
-        style={[styles.container, { backgroundColor: colors.background }]}
+        style={[styles.container, { backgroundColor: colors.bg }]}
       >
         <ActivityIndicator
           size="large"
@@ -288,7 +199,7 @@ export default function MyNotesScreen() {
 
   return (
     <SafeAreaView
-      style={[styles.container, { backgroundColor: colors.background }]}
+      style={[styles.container, { backgroundColor: colors.bg }]}
     >
       {/* Header */}
       <View style={[styles.header, { backgroundColor: colors.card }]}>
@@ -475,7 +386,7 @@ export default function MyNotesScreen() {
 
                 <ScrollView style={styles.noteContent}>
                   <View style={styles.noteViewContainer}>
-                    {renderFormattedText(selectedNote.note)}
+                    <FormattedNote content={selectedNote.note} font={selectedNote.font} style={[styles.noteText, { color: colors.textPrimary }]} />
                   </View>
                 </ScrollView>
 

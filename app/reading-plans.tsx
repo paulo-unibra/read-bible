@@ -3,7 +3,8 @@ import CertificateNameReminder from '../components/CertificateNameReminder';
 import { useThemeCustom } from '../hooks/theme-context';
 import Alert from '../services/AppFeedback';
 import { Ionicons } from "@expo/vector-icons";
-import { useFocusEffect, useRouter } from "expo-router";
+import { useFocusEffect, useRouter, type Href } from "expo-router";
+import CommunityBell from '../components/CommunityBell';
 import { useCallback, useState } from "react";
 import { ActivityIndicator, Image, Modal, Pressable, ScrollView, StyleSheet, Text, TouchableOpacity, View } from 'react-native';
 import {
@@ -40,13 +41,6 @@ export default function ReadingPlansScreen() {
   const [accountMenu, setAccountMenu] = useState<
     "account" | "logout" | null
   >(null);
-
-  // Reload plans when screen comes into focus
-  useFocusEffect(
-    useCallback(() => {
-      checkAuthAndLoadPlans();
-    }, []), // eslint-disable-line react-hooks/exhaustive-deps
-  );
 
   const checkAuthAndLoadPlans = async () => {
     setIsLoading(true);
@@ -151,6 +145,13 @@ export default function ReadingPlansScreen() {
       Alert.alert("Erro", "Falha ao carregar dias do plano");
     }
   };
+
+  // Reload plans when screen comes into focus.
+  useFocusEffect(
+    useCallback(() => {
+      void checkAuthAndLoadPlans();
+    }, []), // eslint-disable-line react-hooks/exhaustive-deps
+  );
 
   const markDayAsCompleted = async (day: ReadingPlanDay) => {
     const next = getNextPlanReading(planDays);
@@ -501,6 +502,7 @@ export default function ReadingPlansScreen() {
         )}
       </View>
       <View style={styles.headerActions}>
+        {isAuthenticated && <CommunityBell color="#475569" />}
         {!isLoading && isAuthenticated && plans.length === 0 && (
           <TouchableOpacity
             onPress={() => router.push("/select-plan-template")}
@@ -531,6 +533,18 @@ export default function ReadingPlansScreen() {
         </TouchableOpacity>
       </View>
     </View>
+  );
+
+  const renderCommunityButton = () => (
+    <TouchableOpacity style={[styles.modeCard, { marginTop: 10 }]} accessibilityRole="button"
+      onPress={() => router.push('/community' as Href)}>
+      <View style={styles.modeIcon}><Ionicons name="chatbubbles-outline" size={28} color="#248BE0" /></View>
+      <View style={styles.modeDescription}>
+        <Text style={styles.modeCardTitle}>Comunidade</Text>
+        <Text style={styles.modeSubtitle}>Leia e curta anotações de outros leitores</Text>
+      </View>
+      <Ionicons name="chevron-forward" size={22} color="#888" />
+    </TouchableOpacity>
   );
 
   if (isLoading) {
@@ -635,6 +649,7 @@ export default function ReadingPlansScreen() {
               <Text style={styles.createFirstPlanButtonText}>Criar Plano</Text>
             </TouchableOpacity>
           </View>
+          {renderCommunityButton()}
         </ScrollView>
       ) : (
         <ScrollView
@@ -719,6 +734,7 @@ export default function ReadingPlansScreen() {
               </View>
               <Ionicons name="chevron-forward" size={22} color="#888" />
             </TouchableOpacity>
+            {renderCommunityButton()}
           </View>
         </ScrollView>
       )}
