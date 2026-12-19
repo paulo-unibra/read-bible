@@ -15,14 +15,23 @@ const activationValidator = vine.compile(
 const nameValidator = vine.compile(
   vine.object({ name: vine.string().trim().minLength(1).maxLength(24) })
 )
+// A pontuação pode ter casas decimais (1,5 por comentário). Versões antigas do app só aceitam
+// números inteiros e recusam o placar inteiro ("Pontuação inválida"), então o valor exato vai
+// apenas a quem declara suporte pelo cabeçalho X-Decimal-Points; os demais recebem o inteiro
+// abaixo. A posição no ranking sempre usa o valor exato.
+const acceptsDecimalPoints = (request: HttpContext['request']) =>
+  request.header('x-decimal-points') === '1'
+const visiblePoints = (points: number, exact: boolean) => (exact ? points : Math.floor(points))
+
 export default class TamagoshiController {
-  async me({ auth, response }: HttpContext) {
+  async me({ auth, request, response }: HttpContext) {
     const userId = auth.user!.id
     const profile = await db.from('tamagoshi_profiles').where('user_id', userId).first()
     if (profile) {
       await pointsService.reconcileReadings(userId)
       await pointsService.backfill(userId)
     }
+    const score = await pointsService.summary(userId)
     return response.ok({
       success: true,
       data: {
@@ -34,7 +43,13 @@ export default class TamagoshiController {
               activatedAt: profile.activated_at,
             }
           : null,
-        score: await pointsService.summary(userId),
+        score: {
+          ...score,
+          points: visiblePoints(score.points, acceptsDecimalPoints(request)),
+          position: profile
+            ? await pointsService.rankingPosition(userId, score.month, score.points)
+            : null,
+        },
       },
     })
   }
@@ -78,21 +93,16 @@ export default class TamagoshiController {
     return this.me(ctx)
   }
   async ranking({ auth, request, response }: HttpContext) {
-    const period = scorePeriod()
+    const exact = acceptsDecimalPoints(request)
+    const now = DateTime.utc()
+    const period = scorePeriod(now)
     const page = Math.max(1, Math.min(1000, Number.parseInt(request.input('page', '1')) || 1))
     const pageSize = 10
     const podiumSize = 5
     const offset = page === 1 ? 0 : podiumSize + (page - 1) * pageSize
     const limit = page === 1 ? podiumSize + pageSize : pageSize
-    const base = () =>
-      db
-        .from('tamagoshi_points')
-        .where('score_month', period.month)
-        .groupBy('user_id')
-        .select('user_id')
-        .sum('points as points')
     const ranked = await db
-      .from(base().as('totals'))
+      .from(pointsService.rankingTotals(period.month).as('totals'))
       .join('tamagoshi_profiles as pet', 'pet.user_id', 'totals.user_id')
       .select(
         'totals.user_id',
@@ -112,23 +122,11 @@ export default class TamagoshiController {
         name: String(row.pet_name).trim().replace(/\s+/g, ' '),
         seed: row.seed,
         catalogVersion: row.catalog_version,
-        points: Number(row.points),
+        points: visiblePoints(Number(row.points), exact),
       }
     })
-    const own = await pointsService.summary(auth.user!.id)
-    let position: number | null = null
-    if (own.points > 0) {
-      const ahead = await db
-        .from(base().as('totals'))
-        .where((query) =>
-          query
-            .where('points', '>', own.points)
-            .orWhere((q) => q.where('points', own.points).where('user_id', '<', auth.user!.id))
-        )
-        .count('* as count')
-        .first()
-      position = Number(ahead?.count || 0) + 1
-    }
+    const own = await pointsService.summary(auth.user!.id, now)
+    const position = await pointsService.rankingPosition(auth.user!.id, own.month, own.points)
     return response.ok({
       success: true,
       data: {
@@ -136,12 +134,8 @@ export default class TamagoshiController {
         entries,
         hasMore: ranked.length > limit,
         page,
-        own: { points: own.points, position },
-        resetsAt: DateTime.now()
-          .setZone('America/Recife')
-          .plus({ months: 1 })
-          .startOf('month')
-          .toISO(),
+        own: { points: visiblePoints(own.points, exact), position },
+        resetsAt: now.setZone('America/Recife').plus({ months: 1 }).startOf('month').toISO(),
       },
     })
   }

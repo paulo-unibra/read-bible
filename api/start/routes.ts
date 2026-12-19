@@ -24,6 +24,7 @@ const BulkEmailController = () => import('#controllers/bulk_email_controller')
 const BibleCuriositiesController = () => import('#controllers/bible_curiosities_controller')
 const ImportController = () => import('#controllers/import_controller')
 const NotesController = () => import('#controllers/notes_controller')
+const CommunityController = () => import('#controllers/community_controller')
 const PasswordResetController = () => import('#controllers/password_reset_controller')
 const QueueController = () => import('#controllers/queue_controller')
 const QuizController = () => import('#controllers/quiz_controller')
@@ -135,6 +136,21 @@ router
 router.post('/notes', [NotesController, 'store']).use(middleware.auth())
 router.put('/notes/:id', [NotesController, 'update']).use(middleware.auth())
 router.delete('/notes/:id', [NotesController, 'destroy']).use(middleware.auth())
+
+router.group(() => {
+  router.get('/notes', [CommunityController, 'feed'])
+  router.get('/books', [CommunityController, 'books'])
+  router.put('/notes/:id/like', [CommunityController, 'like'])
+  router.delete('/notes/:id/like', [CommunityController, 'unlike'])
+  router.post('/notes/:id/report', [CommunityController, 'report'])
+  router.post('/notes/:id/share', [CommunityController, 'share'])
+  router.get('/notes/:id/comments', [CommunityController, 'comments'])
+  router.post('/notes/:id/comments', [CommunityController, 'addComment'])
+  router.delete('/notes/:id/comments/:commentId', [CommunityController, 'deleteComment'])
+  router.get('/notifications', [CommunityController, 'notifications'])
+  router.get('/notifications/unread', [CommunityController, 'unread'])
+  router.put('/notifications/:id/read', [CommunityController, 'markRead'])
+}).prefix('/community').use(middleware.auth())
 
 // Quiz routes
 router

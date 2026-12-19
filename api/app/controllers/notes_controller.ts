@@ -1,6 +1,7 @@
 import Note from '#models/note'
 import { createNoteValidator, updateNoteValidator } from '#validators/note'
 import type { HttpContext } from '@adonisjs/core/http'
+import { notifyCommunityChange } from '#services/community_socket'
 
 export default class NotesController {
   /**
@@ -9,7 +10,12 @@ export default class NotesController {
   async index({ auth, response }: HttpContext) {
     try {
       const user = auth.user!
-      const notes = await Note.query().where('user_id', user.id).orderBy('updated_at', 'desc')
+      // Notas livres (sem versículo) ficam de fora: as telas de versículos, inclusive as de
+      // versões antigas do app, não sabem exibi-las. Elas vêm pela Comunidade ou por /notes/:id.
+      const notes = await Note.query()
+        .where('user_id', user.id)
+        .whereNotNull('book_id')
+        .orderBy('updated_at', 'desc')
 
       return response.ok({
         success: true,
@@ -76,34 +82,66 @@ export default class NotesController {
    */
   async store({ auth, request, response }: HttpContext) {
     try {
-      console.log('🔵 [STORE] Iniciando criação de nota')
-      console.log('🔵 [STORE] Auth user ID:', auth.user?.id)
-
       const user = auth.user!
-      console.log('🔵 [STORE] Request body:', request.body())
-
       const payload = await request.validateUsing(createNoteValidator)
-      console.log('🔵 [STORE] Payload validado:', JSON.stringify(payload, null, 2))
 
-      // Verificar se já existe uma anotação para esses versículos
-      console.log('🔵 [STORE] Verificando se nota já existe...')
+      // Nota de versículo: todos os campos do versículo. Nota livre: nenhum deles.
+      const verseFields = [
+        payload.bookId,
+        payload.bookName,
+        payload.chapterNumber,
+        payload.verseNumbers,
+        payload.verseText,
+      ]
+      const isFree = verseFields.every((field) => field === undefined)
+      if (!isFree && verseFields.some((field) => field === undefined)) {
+        return response.badRequest({
+          success: false,
+          message: 'Informe todos os dados do versículo ou nenhum deles.',
+        })
+      }
+      if (!isFree && payload.verseNumbers!.length === 0) {
+        return response.badRequest({ success: false, message: 'Informe ao menos um versículo.' })
+      }
+
+      if (isFree) {
+        const note = await Note.create({
+          userId: user.id,
+          bookId: null,
+          bookName: null,
+          chapterNumber: null,
+          verseNumbers: [],
+          verseText: null,
+          note: payload.note,
+          font: payload.font ?? 'default',
+          isPrivate: payload.isPrivate ?? false,
+        })
+        return response.created({
+          success: true,
+          message: 'Nota criada com sucesso',
+          data: note,
+        })
+      }
+
+      // Só atualizar a nota da mesma seleção, não uma que abranja mais versículos.
       const existingNote = await Note.query()
         .where('user_id', user.id)
-        .where('book_id', payload.bookId)
-        .where('chapter_number', payload.chapterNumber)
+        .where('book_id', payload.bookId!)
+        .where('chapter_number', payload.chapterNumber!)
+        .whereRaw('JSON_LENGTH(verse_numbers) = ?', [payload.verseNumbers!.length])
         .whereRaw('JSON_CONTAINS(verse_numbers, ?)', [JSON.stringify(payload.verseNumbers)])
         .first()
 
-      console.log('🔵 [STORE] Nota existente:', existingNote ? `ID ${existingNote.id}` : 'Nenhuma')
-
       if (existingNote) {
         // Atualizar anotação existente
-        console.log('🔵 [STORE] Atualizando nota existente...')
         existingNote.note = payload.note
-        existingNote.verseText = payload.verseText
-        existingNote.isPrivate = payload.isPrivate ?? true
+        if (payload.font !== undefined) existingNote.font = payload.font
+        existingNote.verseText = payload.verseText!
+        const visibilityChanged =
+          payload.isPrivate !== undefined && payload.isPrivate !== existingNote.isPrivate
+        existingNote.isPrivate = payload.isPrivate ?? existingNote.isPrivate
         await existingNote.save()
-        console.log('✅ [STORE] Nota atualizada com sucesso:', existingNote.id)
+        if (visibilityChanged) notifyCommunityChange(user.id, false)
 
         return response.ok({
           success: true,
@@ -113,21 +151,19 @@ export default class NotesController {
       }
 
       // Criar nova anotação
-      console.log('🔵 [STORE] Criando nova nota...')
       const noteData = {
         userId: user.id,
-        bookId: payload.bookId,
-        bookName: payload.bookName,
-        chapterNumber: payload.chapterNumber,
-        verseNumbers: payload.verseNumbers,
-        verseText: payload.verseText,
+        bookId: payload.bookId!,
+        bookName: payload.bookName!,
+        chapterNumber: payload.chapterNumber!,
+        verseNumbers: payload.verseNumbers!,
+        verseText: payload.verseText!,
         note: payload.note,
-        isPrivate: payload.isPrivate ?? true,
+        font: payload.font ?? 'default',
+        isPrivate: payload.isPrivate ?? false,
       }
-      console.log('🔵 [STORE] Dados da nota:', JSON.stringify(noteData, null, 2))
 
       const note = await Note.create(noteData)
-      console.log('✅ [STORE] Nota criada com sucesso:', note.id)
 
       return response.created({
         success: true,
@@ -156,9 +192,13 @@ export default class NotesController {
 
       const note = await Note.query().where('id', params.id).where('user_id', user.id).firstOrFail()
 
+      const visibilityChanged =
+        payload.isPrivate !== undefined && payload.isPrivate !== note.isPrivate
       note.note = payload.note ?? note.note
+      if (payload.font !== undefined) note.font = payload.font
       note.isPrivate = payload.isPrivate ?? note.isPrivate
       await note.save()
+      if (visibilityChanged) notifyCommunityChange(user.id, false)
 
       return response.ok({
         success: true,
@@ -183,6 +223,7 @@ export default class NotesController {
       const note = await Note.query().where('id', params.id).where('user_id', user.id).firstOrFail()
 
       await note.delete()
+      notifyCommunityChange(user.id, false)
 
       return response.ok({
         success: true,

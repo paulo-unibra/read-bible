@@ -10,29 +10,37 @@ export default class Note extends BaseModel {
   @column()
   declare userId: number
 
+  // Nulos em notas livres (sem versículo).
   @column()
-  declare bookId: number
+  declare bookId: number | null
 
   @column()
-  declare bookName: string
+  declare bookName: string | null
 
   @column()
-  declare chapterNumber: number
+  declare chapterNumber: number | null
 
   @column({
     prepare: (value: number[]) => JSON.stringify(value),
-    consume: (value: string) => JSON.parse(value),
+    // MySQL com tipo JSON entrega a lista pronta; MariaDB (LONGTEXT) entrega texto.
+    consume: (value: string | number[]) => (typeof value === 'string' ? JSON.parse(value) : value),
   })
   declare verseNumbers: number[]
 
   @column()
-  declare verseText: string
+  declare verseText: string | null
 
   @column()
   declare note: string
 
   @column()
+  declare font: 'default' | 'serif' | 'mono'
+
+  @column()
   declare isPrivate: boolean
+
+  @column({ consume: (value: boolean | number) => Boolean(value) })
+  declare communityHidden: boolean
 
   @column.dateTime({ autoCreate: true })
   declare createdAt: DateTime

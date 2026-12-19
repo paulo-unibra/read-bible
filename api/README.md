@@ -70,6 +70,26 @@ A API estará disponível em `http://localhost:3333`
 
 ## 📡 Endpoints
 
+### Comunidade e WebSocket
+
+Execute `node ace migration:run --force` antes de disponibilizar o feed. No proxy da API,
+encaminhe `/community/ws` ao mesmo processo HTTP da API com HTTP/1.1 e os cabeçalhos
+`Upgrade` e `Connection` próprios de WebSocket. Em produção, o app se conecta via `wss://`.
+O envio de eventos é local ao processo; use uma instância da API para este recurso até
+que exista um mecanismo de pub/sub compartilhado entre processos.
+
+As fotos de perfil ficam no banco (tabela `user_profile_pictures`, uma por usuário) e são
+servidas em `/uploads/profile-pictures/<nome>`, o mesmo endereço de antes. Só JPEG, PNG e WebP
+de até 5 MB são aceitos, conferidos pelo conteúdo. Fotos antigas em `public/uploads` continuam
+sendo servidas como reserva e o arquivo é descartado quando o usuário troca ou remove a foto.
+
+As denúncias na Comunidade são limitadas a uma por conta e por versão da nota. A partir
+de duas contas, a API coloca a nota na fila persistente de moderação. O worker HTTP usa
+`DEEPSEEK_API_KEY` para enviar somente o texto público e os motivos denunciados, sem nomes,
+e-mails ou identificadores de denunciantes. A nota sai da Comunidade quando o modelo
+confirma um motivo denunciado com um trecho verificável do texto; falhas do provedor são
+tentadas novamente. A nota permanece disponível ao autor em suas anotações.
+
 ### POST /generate-quiz
 
 Gera um questionário bíblico e faz upload para Google Drive.

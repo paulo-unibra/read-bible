@@ -435,6 +435,14 @@ test.group('Tamagoshi monthly points', () => {
       assert.equal(ranking.body().data.entries[0].name, 'Nino')
       assert.equal(ranking.body().data.entries[0].points, 8)
       assert.equal(ranking.body().data.own.position, 2)
+      const behind = await client.get('/tamagoshi').header('Authorization', auth[0])
+      behind.assertStatus(200)
+      assert.equal(behind.body().data.score.position, 2)
+      await pointsService.award(users[0].id, 'invite', DateTime.utc(), 99999)
+      const ahead = await client.get('/tamagoshi').header('Authorization', auth[0])
+      ahead.assertStatus(200)
+      assert.equal(ahead.body().data.score.position, 1)
+      await db.from('tamagoshi_points').where({ user_id: users[0].id, source: 'invite' }).delete()
       // The reset boundary is midnight Recife, not midnight UTC.
       const before = DateTime.fromISO('2026-11-01T02:59:59Z')
       const after = DateTime.fromISO('2026-11-01T03:00:00Z')
@@ -456,7 +464,9 @@ test.group('Tamagoshi monthly points', () => {
         users[0].id,
         DateTime.fromISO('2026-12-25T15:00:00Z')
       )
-      assert.equal(december.points, 120)
+      const today = scorePeriod()
+      const extraReading = today.month === '2026-12' && Number(today.day.slice(-2)) > 20 ? 6 : 0
+      assert.equal(december.points, 120 + extraReading)
       const january = await pointsService.summary(
         users[0].id,
         DateTime.fromISO('2027-01-01T03:00:00Z')

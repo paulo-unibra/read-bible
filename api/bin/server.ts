@@ -11,6 +11,11 @@
 
 import 'reflect-metadata'
 import { Ignitor, prettyPrintError } from '@adonisjs/core'
+import { createServer } from 'node:http'
+
+let closeCommunitySocket: (() => void) | undefined
+let stopNoteModeration: (() => Promise<void>) | undefined
+let attachCommunitySocket: typeof import('#services/community_socket').attachCommunitySocket
 
 /**
  * URL to the application root. AdonisJS need it to resolve
@@ -34,11 +39,26 @@ new Ignitor(APP_ROOT, { importer: IMPORTER })
     app.booting(async () => {
       await import('#start/env')
     })
-    app.listen('SIGTERM', () => app.terminate())
-    app.listenIf(app.managedByPm2, 'SIGINT', () => app.terminate())
+    app.booted(async () => {
+      const community = await import('#services/community_socket')
+      attachCommunitySocket = community.attachCommunitySocket
+      const moderation = await import('#services/note_moderation_service')
+      stopNoteModeration = moderation.startNoteModerationWorker()
+    })
+    const terminate = async () => {
+      closeCommunitySocket?.()
+      await stopNoteModeration?.()
+      return app.terminate()
+    }
+    app.listen('SIGTERM', terminate)
+    app.listenIf(app.managedByPm2, 'SIGINT', terminate)
   })
   .httpServer()
-  .start()
+  .start((handler) => {
+    const server = createServer(handler)
+    closeCommunitySocket = attachCommunitySocket(server)
+    return server
+  })
   .catch((error) => {
     process.exitCode = 1
     prettyPrintError(error)

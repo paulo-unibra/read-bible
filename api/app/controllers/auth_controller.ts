@@ -12,15 +12,50 @@ import {
   googleEmailValidator,
 } from '#validators/auth'
 import type { HttpContext } from '@adonisjs/core/http'
-import { cuid } from '@adonisjs/core/helpers'
+import {
+  findStoredProfilePicture,
+  PROFILE_PICTURE_MAX_BYTES,
+  removeProfilePicture,
+  saveProfilePicture,
+} from '#services/profile_picture_service'
 import app from '@adonisjs/core/services/app'
-import { unlink } from 'node:fs/promises'
+import { readFile } from 'node:fs/promises'
 import { createReadStream, existsSync } from 'node:fs'
 import path from 'node:path'
 import { randomBytes } from 'node:crypto'
 import { DateTime } from 'luxon'
 
 const googleClient = new google.auth.OAuth2()
+
+const GOOGLE_PICTURE_MAX_BYTES = PROFILE_PICTURE_MAX_BYTES
+const GOOGLE_PICTURE_TIMEOUT_MS = 5000
+const GOOGLE_PICTURE_TYPES = new Set(['image/jpeg', 'image/png', 'image/webp'])
+
+/**
+ * Aceita apenas URLs https dos servidores de imagem do Google. Evita que um
+ * valor inesperado no token faça o servidor requisitar hosts arbitrários (SSRF).
+ */
+function googlePictureUrl(raw?: string | null): URL | null {
+  if (!raw) return null
+  try {
+    const url = new URL(raw)
+    if (
+      url.protocol !== 'https:' ||
+      !/^lh\d+\.googleusercontent\.com$/.test(url.hostname) ||
+      url.port ||
+      url.username ||
+      url.password
+    ) {
+      return null
+    }
+    // O token traz a miniatura (sufixo "=s96-c"); pedimos a versão de 400 px, quadrada e
+    // recortada, para o avatar ficar nítido. URLs sem esse sufixo não são alteradas.
+    url.pathname = url.pathname.replace(/=s\d+(-c)?$/, '=s400-c')
+    return url
+  } catch {
+    return null
+  }
+}
 
 export default class AuthController {
   /**
@@ -53,8 +88,9 @@ export default class AuthController {
         message: 'Não foi possível validar a conta Google.',
       })
     }
+    const picture = profile.picture
     const linked = await User.findBy('googleSub', profile.sub)
-    if (linked) return this.startSession(ctx, linked)
+    if (linked) return this.startSession(ctx, linked, picture)
 
     const email = await googleEmailValidator.validate(profile.email)
     const existing = await User.findBy('email', email)
@@ -84,13 +120,14 @@ export default class AuthController {
         .update({ google_sub: profile.sub, email_verified: true })
       if (!Number(updated))
         return response.conflict({ success: false, message: 'Tente entrar novamente.' })
-      return this.startSession(ctx, owner)
+      return this.startSession(ctx, owner, picture)
     }
     return this.createAccount(ctx, {
       name: profile.name?.trim().slice(0, 100) || 'Leitor',
       email,
       password: randomBytes(32).toString('hex'),
       googleSub: profile.sub,
+      googlePicture: picture,
       inviteCode,
     })
   }
@@ -103,6 +140,7 @@ export default class AuthController {
       password: string
       inviteCode?: string
       googleSub?: string
+      googlePicture?: string | null
     }
   ) {
     const { request, response } = ctx
@@ -160,7 +198,7 @@ export default class AuthController {
         userAgent: request.header('user-agent') || null,
       })
 
-      return await this.startSession(ctx, user)
+      return await this.startSession(ctx, user, data.googlePicture)
     } catch (error) {
       const errorCode = error.code || error.cause?.code
       if (errorCode === 'ER_DUP_ENTRY' || errorCode === 'E_UNIQUE_VIOLATION') {
@@ -226,8 +264,70 @@ export default class AuthController {
     }
   }
 
-  private async startSession({ request, response }: HttpContext, user: User) {
+  /**
+   * Baixa a foto da conta Google e a define como foto de perfil, mas somente
+   * quando o usuário ainda não tem uma. Assim, uma foto escolhida por ele nunca
+   * é sobrescrita nos logins seguintes. Nunca lança: falha aqui não impede o login.
+   */
+  private async importGooglePicture(user: User, rawUrl?: string | null) {
+    if (user.profilePicture) return
+    const url = googlePictureUrl(rawUrl)
+    if (!url) return
+
+    try {
+      const res = await fetch(url, {
+        redirect: 'error',
+        signal: AbortSignal.timeout(GOOGLE_PICTURE_TIMEOUT_MS),
+      })
+      const contentType = res.headers.get('content-type')?.split(';')[0].trim().toLowerCase()
+      if (!res.body) return
+      if (
+        !res.ok ||
+        !GOOGLE_PICTURE_TYPES.has(contentType ?? '') ||
+        Number(res.headers.get('content-length')) > GOOGLE_PICTURE_MAX_BYTES
+      ) {
+        await res.body.cancel()
+        return
+      }
+
+      const chunks: Uint8Array[] = []
+      let size = 0
+      const reader = res.body.getReader()
+      try {
+        while (true) {
+          const { done, value } = await reader.read()
+          if (done) break
+          size += value.byteLength
+          if (size > GOOGLE_PICTURE_MAX_BYTES) {
+            await reader.cancel()
+            return
+          }
+          chunks.push(value)
+        }
+      } finally {
+        reader.releaseLock()
+      }
+      if (!size) return
+
+      // Só grava se o usuário ainda não tiver foto: se outra requisição definiu uma nesse
+      // meio tempo, a dele vence.
+      const picturePath = await saveProfilePicture(user.id, Buffer.concat(chunks, size), {
+        onlyIfEmpty: true,
+      })
+      if (picturePath) user.profilePicture = picturePath
+      else await user.refresh()
+    } catch (error) {
+      console.error('Erro ao importar foto do Google:', error)
+    }
+  }
+
+  private async startSession(
+    { request, response }: HttpContext,
+    user: User,
+    googlePicture?: string | null
+  ) {
     await this.rewardInvite(user).catch((error) => console.error('Erro ao premiar convite:', error))
+    await this.importGooglePicture(user, googlePicture)
     const token = await User.accessTokens.create(user)
 
     await AuditLog.create({
@@ -248,6 +348,7 @@ export default class AuthController {
           id: user.id,
           name: user.fullName,
           email: user.email,
+          profilePicture: user.profilePicture || null,
         },
         token: token.value!.release(),
       },
@@ -521,10 +622,7 @@ export default class AuthController {
     try {
       const user = auth.user!
 
-      const image = request.file('image', {
-        size: '5mb',
-        extnames: ['jpg', 'jpeg', 'png', 'webp'],
-      })
+      const image = request.file('image', { size: '5mb' })
 
       if (!image) {
         return response.badRequest({
@@ -540,34 +638,21 @@ export default class AuthController {
         })
       }
 
-      // Remover imagem anterior se existir
-      if (user.profilePicture) {
-        const oldFileName = path.basename(user.profilePicture)
-        const oldFilePath = app.publicPath(`uploads/profile-pictures/${oldFileName}`)
-        if (existsSync(oldFilePath)) {
-          await unlink(oldFilePath)
-        }
+      // A imagem é guardada no banco; o tipo é conferido pelo conteúdo, não pelo nome do arquivo.
+      const buffer = await readFile(image.tmpPath!)
+      const picturePath = await saveProfilePicture(user.id, buffer)
+      if (!picturePath) {
+        return response.badRequest({
+          success: false,
+          message: 'Envie uma imagem JPEG, PNG ou WebP de até 5 MB.',
+        })
       }
-
-      // Gerar nome único para o arquivo
-      const fileName = `${cuid()}.${image.extname}`
-
-      // Mover o arquivo para o diretório de uploads
-      await image.move(app.publicPath('uploads/profile-pictures'), {
-        name: fileName,
-        overwrite: true,
-      })
-
-      // Salvar o caminho relativo no banco
-      const relativePath = `/uploads/profile-pictures/${fileName}`
-      user.profilePicture = relativePath
-      await user.save()
 
       return response.ok({
         success: true,
         message: 'Foto de perfil atualizada com sucesso',
         data: {
-          profilePicture: relativePath,
+          profilePicture: picturePath,
         },
       })
     } catch (error) {
@@ -593,6 +678,15 @@ export default class AuthController {
         })
       }
 
+      const stored = await findStoredProfilePicture(fileName)
+      if (stored) {
+        response.header('Content-Type', stored.contentType)
+        response.header('Cache-Control', 'public, max-age=86400')
+        response.header('X-Content-Type-Options', 'nosniff')
+        return response.send(stored.data)
+      }
+
+      // Fotos enviadas antes do armazenamento no banco continuam em arquivo.
       const filePath = app.publicPath(`uploads/profile-pictures/${fileName}`)
       if (!existsSync(filePath)) {
         return response.notFound({
@@ -627,17 +721,7 @@ export default class AuthController {
    */
   async removeProfilePicture({ auth, response }: HttpContext) {
     try {
-      const user = auth.user!
-
-      if (user.profilePicture) {
-        const oldFileName = path.basename(user.profilePicture)
-        const oldFilePath = app.publicPath(`uploads/profile-pictures/${oldFileName}`)
-        if (existsSync(oldFilePath)) {
-          await unlink(oldFilePath)
-        }
-        user.profilePicture = null
-        await user.save()
-      }
+      await removeProfilePicture(auth.user!.id)
 
       return response.ok({
         success: true,

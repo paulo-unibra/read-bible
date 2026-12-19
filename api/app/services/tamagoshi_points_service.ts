@@ -5,7 +5,18 @@ import type { TransactionClientContract } from '@adonisjs/lucid/types/database'
 import { DateTime } from 'luxon'
 
 export const SCORE_ZONE = 'America/Recife'
-export const POINTS = { reading: 6, quiz: 2, invite: 10, plan: 10 } as const
+export const POINTS = {
+  reading: 6,
+  quiz: 2,
+  invite: 10,
+  plan: 10,
+  note_like: 1,
+  note_comment: 1.5,
+  note_share: 3,
+} as const
+// Cada nota rende pontos de compartilhamento uma única vez por usuário e, para o ranking não
+// virar corrida de compartilhamentos, no máximo estas notas por dia (horário de Recife).
+export const NOTE_SHARE_DAILY_LIMIT = 3
 export type PointSource = keyof typeof POINTS
 export function scorePeriod(now: DateTime = DateTime.utc()) {
   const local = now.setZone(SCORE_ZONE)
@@ -49,20 +60,22 @@ class TamagoshiPointsService {
   ) {
     const client = trx || db
     const profile = await client.from('tamagoshi_profiles').where('user_id', userId).first()
-    if (!profile) return
+    if (!profile) return false
     const period = scorePeriod(at)
     try {
       await client.table('tamagoshi_points').insert({
         user_id: userId,
         source,
-        event_key: source === 'invite' || source === 'plan' ? String(eventId) : period.day,
+        event_key: eventId !== undefined ? String(eventId) : period.day,
         points: POINTS[source],
         score_month: period.month,
         score_day: period.day,
         earned_at: at.toUTC().toSQL({ includeOffset: false }),
       })
+      return true
     } catch (error) {
       if ((error as { code?: string }).code !== 'ER_DUP_ENTRY') throw error
+      return false
     }
   }
   async recordFreeReading(userId: number, explicitChapter = false) {
@@ -194,6 +207,28 @@ class TamagoshiPointsService {
         await this.award(userId, 'invite', at, invitation.id)
     }
   }
+  rankingTotals(month: string) {
+    return db
+      .from('tamagoshi_points as awards')
+      .join('tamagoshi_profiles as profiles', 'profiles.user_id', 'awards.user_id')
+      .where('awards.score_month', month)
+      .groupBy('awards.user_id')
+      .select('awards.user_id')
+      .sum('awards.points as points')
+  }
+  async rankingPosition(userId: number, month: string, points: number) {
+    if (points <= 0) return null
+    const ahead = await db
+      .from(this.rankingTotals(month).as('totals'))
+      .where((query) =>
+        query
+          .where('points', '>', points)
+          .orWhere((q) => q.where('points', points).where('user_id', '<', userId))
+      )
+      .count('* as count')
+      .first()
+    return Number(ahead?.count ?? 0) + 1
+  }
   async summary(userId: number, now: DateTime = DateTime.utc()) {
     const period = scorePeriod(now)
     const readingHistory = await db
@@ -210,6 +245,15 @@ class TamagoshiPointsService {
       month: period.month,
       readingHistory: readingHistory.map((row) => row.score_day as string),
       points: rows.reduce((sum, row) => sum + Number(row.points), 0),
+      noteLikePoints: rows
+        .filter((row) => row.source === 'note_like')
+        .reduce((sum, row) => sum + Number(row.points), 0),
+      noteSharePoints: rows
+        .filter((row) => row.source === 'note_share')
+        .reduce((sum, row) => sum + Number(row.points), 0),
+      noteCommentPoints: rows
+        .filter((row) => row.source === 'note_comment')
+        .reduce((sum, row) => sum + Number(row.points), 0),
       readingDays: rows
         .filter((row) => row.source === 'reading')
         .map((row) => row.score_day as string),
