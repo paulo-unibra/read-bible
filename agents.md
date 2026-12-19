@@ -26,8 +26,41 @@ Ao concluir qualquer demanda solicitada pelo usuário, sempre realizar um commit
 ## 4. Publicação
 
 - Não publicar alterações sem solicitação explícita do usuário.
-- Commits na branch `master` que alterem `api/**` publicam a API pelo workflow automático; alterações em `admin/**` publicam o painel.
+- Commits na branch `master` que alterem `api/**` publicam a API pelo workflow automático; alterações em `admin/**` publicam o painel. Todo push em `master` também roda `github-pages.yml` (site estático, não é deploy da API).
 - Preservar os arquivos `.env` e os uploads persistentes do servidor durante deploys da API.
+- Não versionar o que não é do produto: `assets/falas_leituras/` e `fastlane-mcp/` ficam fora dos commits.
+- **O repositório é público**: nunca versione senhas, chaves, tokens nem dados de infraestrutura (IPs, usuários, caminhos do servidor). Eles ficam em arquivos ignorados pelo git (`credentials.json`, `android/gradle.properties`, `agents.local.md`) e nunca devem aparecer em commits ou respostas.
+
+### 4.1 Antes de publicar
+
+- **API**: `npm run typecheck` e `npm run build` em `api/` (é o que o CI roda; o CI **não roda os testes**). Rode os testes localmente em um banco temporário (`CREATE DATABASE`, `node ace migration:run`, `node ace test functional` com `DB_HOST=127.0.0.1 DB_NAME=<temporário>`, usando Node 22 via `npx --offline --package=node@22`) e apague o banco no fim.
+- **Compatibilidade com o app já publicado**: o app antigo continua em uso depois do deploy. Mudanças de resposta devem ser aditivas; antes de subir, audite o que o app antigo (código no `git`) lê. Exemplos já tratados: pontuação fracionária só vai a quem envia `X-Decimal-Points: 1`, e `GET /notes` não lista notas livres.
+- **Migrações** rodam no servidor antes do `pm2 reload` (`set -e`: se uma falhar, a API não recarrega, mas o DDL do MySQL não é transacional e o banco pode ficar parcial). Teste num banco novo e numa cópia dos dados.
+
+### 4.2 Deploy da API
+
+1. Commit e `git push origin master`. O workflow `deploy-api.yml` faz `npm ci`, typecheck, build, envia o código por rsync e executa `sudo /usr/local/sbin/deploy-read-bible-api` (`ops/deploy-read-bible-api`: rsync, `npm install`, `migration:run --force`, `pm2 reload read-bible-api`).
+2. Acompanhar: `gh run list --workflow "Deploy API"` e `gh run watch <id> --exit-status`.
+3. Verificar em produção: rotas novas respondem **401** (não 404) em `https://bibliafoco.com.br/api/<rota>`; e o WebSocket `wss://bibliafoco.com.br/api/community/ws`, ao receber `{"token":"x"}`, deve ser encerrado com o código **1008**.
+
+### 4.3 Servidor
+
+- O repositório é **público** e o GitHub Pages serve a raiz da branch (inclusive este arquivo). Por isso host, usuários, caminhos e portas do servidor ficam em `agents.local.md`, **não versionado**. Leia esse arquivo antes de acessar o servidor ou mexer no Apache; se ele não existir, peça os dados ao usuário.
+- Confirme a identidade do servidor SSH pela chave registrada em `gh variable get DEPLOY_KNOWN_HOSTS` (grave num known_hosts temporário e use `StrictHostKeyChecking=yes`); nunca aceite uma chave nova às cegas. O usuário usado pelo CI só pode rodar o script de deploy.
+- O Apache atende vários sites. Para alterá-lo: registre o status de todos os sites antes, faça backup `<arquivo>.bak-<data>`, rode `apache2ctl configtest`, recarregue com `systemctl reload apache2` (nunca `restart`), compare os status depois e restaure o backup se algo mudar.
+- O proxy precisa repassar `/api/community/ws` como WebSocket (`ws://`) **antes** da regra geral de `/api/`, porque o Apache usa a primeira regra que combina. Sem isso o tempo real não funciona (o handshake responde 404). O `Timeout` do Apache é maior que o intervalo de ping da API (25 s), então conexões ociosas não caem.
+
+### 4.4 App na Play Store (`com.readbible.app`)
+
+1. Suba a `version` do `app.json` e escreva as notas em `constants/releaseNotes.ts` sob a nova versão. O aviso "O que há de novo" aparece uma vez por versão, então **nunca reutilize uma versão já publicada**. Confira o que está publicado com o MCP `google-play-developer` (`edits_insert`, `tracks_list`; apague a edição com `edits_delete`, sem commit).
+2. Gere o build com `npx eas build -p android --profile beta --non-interactive --no-wait` e acompanhe com `npx eas build:view <id> --json` (leva de 15 a 20 minutos).
+3. Envie com `npx eas submit -p android --profile production --id <id> --non-interactive` e confirme com `tracks_get` na faixa `production`.
+
+- **Use o perfil `beta` para qualquer build que vá à Play.** Ele assina com as credenciais locais (`credentials.json` + `upload-keystore.jks`, ignorados pelo git), cuja chave tem SHA1 `45:0E:A7:EC:64:97:F2:50:94:2F:73:DC:D6:5B:4B:37:3D:05:80:81`, a que a Play espera. O perfil `production` assina com a chave remota do EAS (SHA1 `71:FC:69:…`) e a Play recusa o envio ("signed with the wrong key"). O `--profile production` do `submit` só define a faixa e a chave de serviço.
+- O `versionCode` é remoto (`appVersionSource: remote`) e sobe sozinho a cada build, inclusive nos que são recusados; ignore o `versionCode` do `app.json`.
+- O envio publica com `releaseStatus: completed`, ou seja, 100% dos usuários depois da revisão do Google. Não há liberação gradual configurada.
+- A senha da chave de upload existe só em `credentials.json` e `android/gradle.properties`. Nunca a coloque em arquivos versionados, commits ou respostas. Para trocá-la, veja `ANDROID_SIGNING_FIX.md`.
+- O `.easignore` já deixa de fora o que não vai no build (`/api`, `/admin`, `fastlane-mcp/`, `assets/falas_leituras`, `.env*`).
 
 ## 5. Plano de leitura: status, atraso e conclusão
 
@@ -98,7 +131,8 @@ Um plano recém-criado e sem leitura é **Pendente**, nunca "Em dia". "Em dia" s
 
 Toda pontuação do Tamagoshi deve mostrar **"+N pontos"** com **efeito sonoro e animação**, em qualquer tela.
 
-- **Regras de pontos (API, `tamagoshi_points_service.ts`)**: leitura 6 por dia, questionário 2 por dia, convite confirmado 10, criação de plano 10. Os pontos só valem quando confirmados pelo servidor.
+- **Regras de pontos (API, `tamagoshi_points_service.ts`)**: leitura 6 por dia, questionário 2 por dia, convite confirmado 10, criação de plano 10. Na Comunidade: 1 por curtida e 1,5 por comentário de **outro** leitor em uma nota sua (curtir e comentar a própria nota não pontua) e 3 por compartilhar uma nota (própria ou não), uma vez por nota e no máximo 3 notas por dia (`NOTE_SHARE_DAILY_LIMIT`). Os pontos só valem quando confirmados pelo servidor.
+- **Pontuação fracionária**: o total pode ter meio ponto. A API só devolve o valor exato a quem envia `X-Decimal-Points: 1` (`TamagoshiService`); versões antigas do app rejeitam números não inteiros ("Pontuação inválida") e recebem o valor arredondado para baixo. Mantenha essa compatibilidade em qualquer resposta nova com pontos.
 - **Onde dispara**: um único ponto, `TamagoshiService.sync`. Ao sincronizar, `getScoreGain` (`utils/pointsReward.ts`) compara o placar mensal novo com o salvo no aparelho. Se subiu, `pointsRewardStore` (`services/PointsReward.ts`) enfileira o efeito. Não chamar o efeito direto de telas ou serviços de leitura, quiz ou convite.
 - **Quando não dispara**: sem placar anterior no aparelho (primeira sincronização, não comemora pontos antigos), mudança de mês e placar igual ou menor (o servidor pode remover pontos inválidos).
 - **Fila**: os efeitos aparecem um por vez, na ordem em que os pontos foram ganhos.
@@ -118,3 +152,12 @@ Toda pontuação do Tamagoshi deve mostrar **"+N pontos"** com **efeito sonoro e
 - Preferência: `services/SoundEffectsSettings.ts` (AsyncStorage, chave `sound-effects:enabled`). Só o valor explícito `false` desliga; falha de leitura ou ausência de valor mantém ligado. É carregada em `app/_layout.tsx`.
 - Todo efeito sonoro novo deve passar por `services/PointsSound.ts` (que consulta a preferência). Não criar players de efeito fora dele.
 - Desligar remove só o **som**; a animação de "+N pontos" continua. É independente dos guias de voz (`AudioGuideSettings`), que continuam desligados por padrão.
+
+## 7. Comunidade de notas
+
+- **Notas** (`notes`): públicas por padrão; o autor pode torná-las privadas (em "Minhas notas" há um interruptor). Uma nota **livre** não tem versículo (`book_id` nulo e `verse_numbers = []`) e só aparece na Comunidade e em `/notes/:id`; `GET /notes` não a lista, por causa das telas de versículos (inclusive de versões antigas do app).
+- **Feed** (`GET /community/notes`): 20 por página, ordenado por curtidas ou por data. Filtros `kind` (`all`, `verse`, `free`) e `bookId`; `scope=mine` traz todas as notas do usuário, inclusive privadas. O app carrega a próxima página sozinho perto do fim da lista.
+- **Interações**: curtir, comentar (até 1.000 caracteres), denunciar e compartilhar. O compartilhamento gera uma imagem com a mesma estrutura da nota (referência, versículo e texto formatado) e a mensagem com os links das lojas (`utils/noteShare.ts`); `POST /community/notes/:id/share` concede os pontos.
+- **Moderação** (`note_moderation_service.ts`): com 2 denúncias de contas diferentes na mesma versão do texto, o DeepSeek avalia apenas os motivos denunciados e a nota sai do feed (`community_hidden`) só se ele citar um trecho literal que prove a violação. A nota continua visível ao autor.
+- **Tempo real**: o WebSocket `/community/ws` avisa (`community-change`) sobre pontos e notificações; o app se reconecta sozinho. Atualizar qualquer contagem deve notificar o autor por `notifyCommunityChange`.
+- **Fotos de perfil** ficam no banco (`user_profile_pictures`), uma por usuário, e são servidas em `/uploads/profile-pictures/<nome>`. Só JPEG, PNG e WebP (conferidos pelo conteúdo) de até 5 MB; arquivos antigos em `public/uploads` continuam sendo servidos como reserva. No app, envie a foto como `File` do `expo-file-system`: o `fetch` do Expo não aceita `{ uri, type, name }` em `FormData`.
